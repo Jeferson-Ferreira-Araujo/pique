@@ -1,0 +1,37 @@
+services:
+  game:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    environment:
+      PORT: 3000
+      DATABASE_URL: "${DATABASE_URL:-postgresql://pique:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@db:5432/pique}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      # Ative se o acesso ao app ocorrer exclusivamente pelo proxy do README.
+      TRUST_PROXY: "${TRUST_PROXY:-0}"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pique
+      POSTGRES_USER: pique
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pique -d pique"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  postgres:

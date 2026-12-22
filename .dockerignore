@@ -1,0 +1,11 @@
+.git
+.env
+.npm-cache
+node_modules
+dist
+scratch
+shared/.*
+library-files
+.agents
+.codex
+.aws
