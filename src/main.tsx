@@ -138,7 +138,7 @@ function App(){
       setConnected(true)
       const invited=invite.current
       invite.current=''
-      if(invited)window.history.replaceState(null,'',location.pathname)
+      if(invited){const url=new URL(location.href);url.searchParams.delete('sala');window.history.replaceState(null,'',url)}
       const join=()=>enter('join',{code:invited})
       if(stored('name'))void hello(stored('name')).then(()=>{if(invited)void task(join)}).catch(e=>setError(e.message))
       else if(invited){setCode(invited);pending.current=join;open('nickname')}

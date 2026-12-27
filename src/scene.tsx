@@ -7,7 +7,13 @@ import { blocks, houses, rugs, spots, trees, isCrouched, eyeHeight, pique, neutr
 import type { Player, Outfit, Position, Room, Settings } from '../shared/protocol'
 import { sound } from './sound'
 import {VirtualJoystick} from './VirtualJoystick'
-import { BedModel, ChairModel, RugModel, SofaModel, TableModel, WardrobeModel } from './furniture'
+import * as Cartoon from './furniture'
+import * as Real from './furniture-real'
+import { planks } from './textures'
+// Comparação de estilos: ?estilo=realista mostra a versão semi-realista.
+const realistic=typeof location!=='undefined'&&new URLSearchParams(location.search).get('estilo')==='realista'
+const Style=realistic?Real:Cartoon
+const {BedModel,ChairModel,RugModel,SofaModel,TableModel,WardrobeModel}=Style
 const MixamoAvatar=lazy(()=>import('./MixamoAvatar').then(m=>({default:m.MixamoAvatar})))
 
 type Vec=[number,number,number]
@@ -139,8 +145,10 @@ export const World=memo(function World({open=[]}:{open?:string[]}){
       {b.kind==='furniture'&&b.h<1.5&&[-.29,0,.29].map(d=><Box key={d} at={[b.x,b.h*(.52+d),b.z+b.d/2+.012]} size={[b.w,.045,.04]} color="#80502f"/>)}
     </group>)}
     {houses.map(h=><group key={h.x+':'+h.z} position={[h.x,0,h.z]}>
-      <Box at={[0,.015,0]} size={[5.76,.03,5.76]} color="#e9c283" shadow={false}/>
-      {[-2.4,-1.2,0,1.2,2.4].map(z=><Box key={z} at={[0,.032,z+.6]} size={[5.76,.006,.04]} color="#cfa465" shadow={false}/>)}
+      {realistic
+        ?<mesh position={[0,.034,0]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[5.76,5.76]}/><meshStandardMaterial map={planks('#c89a62','#5a3a1c')} roughness={.55}/></mesh>
+        :<><Box at={[0,.015,0]} size={[5.76,.03,5.76]} color="#e9c283" shadow={false}/>
+        {[-2.4,-1.2,0,1.2,2.4].map(z=><Box key={z} at={[0,.032,z+.6]} size={[5.76,.006,.04]} color="#cfa465" shadow={false}/>)}</>}
       <Roof at={[0,3.15,0]} color={h.roof}/>
       <Box at={[0,3.14,3.12]} size={[6.55,.16,.2]} color="#945038"/>
       <Window x={-1.9} z={3.11}/><Window x={1.9} z={3.11}/>
