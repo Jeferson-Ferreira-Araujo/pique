@@ -1,10 +1,12 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { memo, useEffect, useMemo, useRef, type MutableRefObject, type PointerEvent } from 'react'
+import { Suspense, lazy, memo, useEffect, useMemo, useRef, type MutableRefObject, type PointerEvent } from 'react'
 import * as THREE from 'three'
 import type { Socket } from 'socket.io-client'
-import { blocks, houses, spots, trees, eyeHeight, pique, neutralZone } from '../shared/map.mjs'
+import { blocks, houses, spots, trees, isCrouched, eyeHeight, pique, neutralZone } from '../shared/map.mjs'
 import type { Player, Outfit, Position, Room, Settings } from '../shared/protocol'
 import { sound } from './sound'
+import {VirtualJoystick} from './VirtualJoystick'
+const MixamoAvatar=lazy(()=>import('./MixamoAvatar').then(m=>({default:m.MixamoAvatar})))
 
 type Vec=[number,number,number]
 type Snap={positions:Position[];doors:string[]}
@@ -120,7 +122,7 @@ function NeutralZone(){
     </group>)}
   </group>
 }
-const World=memo(function World({open=[]}:{open?:string[]}){
+export const World=memo(function World({open=[]}:{open?:string[]}){
   return <>
     <Ground/><NeutralZone/>
     {blocks.filter(b=>b.kind!=='trunk'&&b.kind!=='bicycle').map((b,i)=><group key={i}>
@@ -161,10 +163,11 @@ const World=memo(function World({open=[]}:{open?:string[]}){
   </>
 },(prev,next)=>(prev.open??[]).join(',')===(next.open??[]).join(','))
 const skin='#b8724e'
-export function Avatar({outfit=defaults,motion}:{outfit?:Outfit;motion?:MutableRefObject<string>}){
+function ProceduralAvatar({outfit=defaults,motion,still=false}:{outfit?:Outfit;motion?:MutableRefObject<string>;still?:boolean}){
   const left=useRef<THREE.Group>(null),right=useRef<THREE.Group>(null), armL=useRef<THREE.Group>(null), armR=useRef<THREE.Group>(null), torso=useRef<THREE.Group>(null)
   const cheerOffset=useRef(Math.random()*Math.PI*2)
   useFrame(({clock},dt)=>{
+    if(still)return
     const anim=motion?.current??'idle'
     const cheering=anim==='celebrate'
     const pace=anim==='run'?13:anim==='walk'?8:anim==='crouch'?4:1.8
@@ -181,8 +184,8 @@ export function Avatar({outfit=defaults,motion}:{outfit?:Outfit;motion?:MutableR
     }
     if(torso.current){
       torso.current.position.y=hop*.41
-      torso.current.scale.y=THREE.MathUtils.damp(torso.current.scale.y,anim==='crouch'?.68:1,15,dt)
-      torso.current.rotation.x=THREE.MathUtils.damp(torso.current.rotation.x,anim==='run'?.13:anim==='crouch'?.24:0,10,dt)
+      torso.current.scale.y=THREE.MathUtils.damp(torso.current.scale.y,isCrouched(anim)?.68:1,15,dt)
+      torso.current.rotation.x=THREE.MathUtils.damp(torso.current.rotation.x,anim==='run'?.13:isCrouched(anim)?.24:0,10,dt)
     }
   })
   return <group ref={torso}>
@@ -209,7 +212,12 @@ export function Avatar({outfit=defaults,motion}:{outfit?:Outfit;motion?:MutableR
     <Ball at={[0,1.145,.24]} size={[.065,.024,.026]} color="#673e35"/>
   </group>
 }
-function Lighting({high}:{high:boolean}){
+function Avatar({outfit=defaults,motion,still=false}:{outfit?:Outfit;motion?:MutableRefObject<string>;still?:boolean}){
+  const fallback=<ProceduralAvatar outfit={outfit} motion={motion} still={still}/>
+  return <Suspense fallback={fallback}><MixamoAvatar motion={motion} still={still}/></Suspense>
+}
+
+export function Lighting({high}:{high:boolean}){
   return <>
     <hemisphereLight args={['#fff0d6','#a9926f',2.1]}/>
     <directionalLight position={[-13,19,9]} intensity={2.45} color="#ffe6b4" castShadow={high} shadow-mapSize={[1024,1024]} shadow-camera-left={-24} shadow-camera-right={24} shadow-camera-top={24} shadow-camera-bottom={-24} shadow-normalBias={.035} shadow-bias={-.00025}/>
@@ -223,9 +231,9 @@ export function Vista(){
     <VistaCamera/>
     <Lighting high/>
     <group ref={view}><World/>
-      <group position={[-.25,0,8.3]} rotation={[0,.68,0]} scale={1.55}><Avatar outfit={defaults}/></group>
-      <group position={[-.4,0,4.5]} rotation={[0,.83,0]} scale={1.31}><Avatar outfit={{color:'#568f83',hair:1,style:0}}/></group>
-      <group position={[2.4,0,2.9]} rotation={[0,.12,0]} scale={1.4}><Avatar outfit={{color:'#d15f52',hair:2,style:0}}/></group>
+      <group position={[-.25,0,8.3]} rotation={[0,.68,0]} scale={1.55}><Avatar outfit={defaults} still/></group>
+      <group position={[-.4,0,4.5]} rotation={[0,.83,0]} scale={1.31}><Avatar outfit={{color:'#568f83',hair:1,style:0}} still/></group>
+      <group position={[2.4,0,2.9]} rotation={[0,.12,0]} scale={1.4}><Avatar outfit={{color:'#d15f52',hair:2,style:0}} still/></group>
       <Pennants/>
     </group>
   </Canvas>
@@ -271,7 +279,7 @@ export function DrawLineup({players,columns,highlighted}:{players:Player[];colum
         <circleGeometry args={[.59,36]}/>
         <meshBasicMaterial color={highlighted===player.id?'#c98a32':'#dac6a9'}/>
       </mesh>
-      <group rotation={[0,highlighted===player.id?-.13:.14,0]}><Avatar outfit={player.outfit}/></group>
+      <group rotation={[0,.08,0]}><Avatar outfit={player.outfit} still/></group>
     </group>)}
   </Canvas>
 }
@@ -291,8 +299,8 @@ function Puppet({p,outfit}:{p:Position;outfit?:Outfit}){
   return <group ref={group} position={initial.current} visible={!p.hidden}><Avatar outfit={outfit} motion={motion}/></group>
 }
 const keys:Record<string,boolean>={}
-const axes={x:0,z:0}
-const touch={run:false,crouch:false,jump:false}
+const axes={x:0,z:0,run:false}
+const touch={crouch:false,jump:false}
 function Follow({target,view,socket,settings,paused,guide,walking,spectating}:{target?:Position;view:MutableRefObject<{yaw:number;pitch:number}>;socket:Socket;settings:Settings;paused:boolean;guide:MutableRefObject<HTMLSpanElement|null>;walking:boolean;spectating:boolean}){
   const time=useRef(0),steps=useRef(0)
   const focus=useRef(new THREE.Vector3(pique.x,1.27,pique.z))
@@ -324,9 +332,9 @@ function Follow({target,view,socket,settings,paused,guide,walking,spectating}:{t
       time.current=0
       const s=paused?0:(Number(!!keys.KeyD)-Number(!!keys.KeyA)+axes.x)
       const f=paused?0:(Number(!!keys.KeyW)-Number(!!keys.KeyS)-axes.z)
-      socket.volatile.emit('input',{x:Math.cos(yaw)*s-Math.sin(yaw)*f,z:-Math.sin(yaw)*s-Math.cos(yaw)*f,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch,run:!paused&&(keys.ShiftLeft||keys.ShiftRight||touch.run),crouch:!paused&&(keys.ControlLeft||keys.ControlRight||touch.crouch),jump:!paused&&(keys.Space||touch.jump)})
+      socket.volatile.emit('input',{x:Math.cos(yaw)*s-Math.sin(yaw)*f,z:-Math.sin(yaw)*s-Math.cos(yaw)*f,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch,run:!paused&&(keys.ShiftLeft||keys.ShiftRight||axes.run),crouch:!paused&&(keys.ControlLeft||keys.ControlRight||touch.crouch),jump:!paused&&(keys.Space||touch.jump)})
     }
-    if(target&&(target.anim==='walk'||target.anim==='run')){
+    if(target&&['walk','run','crouchLeft','crouchRight','crouchStrafeLeft','crouchStrafeRight','crouchForward','crouchBackward','coverLeft','coverRight'].includes(target.anim)){
       steps.current+=dt
       if(steps.current>(target.anim==='run'?.26:.42)){steps.current=0;sound('step',settings.volume)}
     }
@@ -357,7 +365,10 @@ export function PlayScene({snapshot,room,id,socket,settings,paused,toggle,intera
   const [own,other]=[snapshot.positions.find(p=>p.id===id),snapshot.positions.find(p=>p.id!==id&&!room.players.find(m=>m.id===p.id)?.saved)]
   const spectating=me?.neutral==='arrived'
   const followed=me?.alive||me?.neutral||!other?own:other
-  const winners=snapshot.positions.filter(p=>room.winners.includes(p.id))
+  const winners=snapshot.positions.filter(p=>room.winners.includes(p.id)).map(p=>
+    celebrating&&room.players.find(player=>player.id===p.id)?.neutral!=='walking'
+      ?{...p,anim:'celebrate',yaw:0}:p
+  )
   useEffect(()=>{
     const down=(e:KeyboardEvent)=>{
       if((e.target as HTMLElement).matches('input,select,button')&&e.code!=='Escape')return
@@ -367,7 +378,7 @@ export function PlayScene({snapshot,room,id,socket,settings,paused,toggle,intera
       if(!e.repeat&&e.code==='Escape'&&!locked.current&&!celebrating)toggle()
     }
     const up=(e:KeyboardEvent)=>{keys[e.code]=false}
-    const blur=()=>{for(const key of Object.keys(keys))keys[key]=false;axes.x=axes.z=0}
+    const blur=()=>{for(const key of Object.keys(keys))keys[key]=false;axes.x=axes.z=0;axes.run=false}
     const move=(e:MouseEvent)=>{
       if(document.pointerLockElement!==root.current)return
       look(e.movementX,e.movementY)
@@ -405,7 +416,7 @@ export function PlayScene({snapshot,room,id,socket,settings,paused,toggle,intera
     <Canvas shadows={settings.quality==='high'} dpr={settings.quality==='high'?[1,1.5]:1} camera={{fov:56,near:.08,far:96}} gl={{antialias:settings.quality==='high'}}>
       <color attach="background" args={['#bfd9d5']}/><fog attach="fog" args={['#cbdccd',37,75]}/>
       {!blocked&&<><Lighting high={settings.quality==='high'}/><World open={snapshot.doors}/>{room.piqueOpen&&!celebrating&&<PiqueBeacon/>}
-      {(celebrating?winners:snapshot.positions.filter(p=>spectating||p.id!==followed?.id)).map(p=><Puppet key={p.id} p={p} outfit={room.players.find(m=>m.id===p.id)?.outfit}/>)}
+      {(celebrating?winners:snapshot.positions.filter(p=>spectating||p.id!==followed?.id)).map(p=><Puppet key={p.id+(celebrating?'-results':'')} p={p} outfit={room.players.find(m=>m.id===p.id)?.outfit}/>)}
       </>}
       {celebrating?<CelebrationCamera winners={winners} team={room.players.some(p=>p.role==='hider'&&room.winners.includes(p.id))}/>:<Follow target={followed} view={view} guide={guide} walking={me?.neutral==='walking'} spectating={spectating} socket={socket} paused={paused||blocked||(!me?.alive&&!spectating)||room.phase==='ending'} settings={settings}/>}
     </Canvas>
@@ -413,15 +424,9 @@ export function PlayScene({snapshot,room,id,socket,settings,paused,toggle,intera
   </div>
 }
 export function TouchControls({interact,spectating=false}:{interact:()=>void;spectating?:boolean}){
-  const knob=useRef<HTMLSpanElement>(null)
-  const move=(e:PointerEvent<HTMLDivElement>)=>{
-    const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left-r.width/2)/39,z=(e.clientY-r.top-r.height/2)/39
-    const l=Math.max(1,Math.hypot(x,z));axes.x=x/l;axes.z=z/l
-    if(knob.current)knob.current.style.transform='translate('+axes.x*27+'px,'+axes.z*27+'px)'
-  }
-  const reset=()=>{axes.x=axes.z=0;if(knob.current)knob.current.style.transform=''}
+  useEffect(()=>()=>{axes.x=axes.z=0;axes.run=false},[])
   return <div className="touch-controls">
-    <div className="joystick" aria-label="Joystick" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);move(e)}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))move(e)}} onLostPointerCapture={reset}><span ref={knob}/></div>
-    {!spectating&&<div className="touch-buttons">{([['run','Correr'],['jump','Pular'],['crouch','Agachar']] as const).map(([key,label])=><button key={key} onPointerDown={e=>{touch[key]=true;e.currentTarget.setPointerCapture(e.pointerId)}} onLostPointerCapture={()=>{touch[key]=false}}>{label}</button>)}<button onClick={interact}>Interagir</button></div>}
+    <VirtualJoystick onMove={(x,z,run)=>{axes.x=x;axes.z=z;axes.run=run}}/>
+    {!spectating&&<div className="touch-buttons">{([['jump','Pular'],['crouch','Agachar']] as const).map(([key,label])=><button key={key} onPointerDown={e=>{touch[key]=true;e.currentTarget.setPointerCapture(e.pointerId)}} onLostPointerCapture={()=>{touch[key]=false}}>{label}</button>)}<button onClick={interact}>Interagir</button></div>}
   </div>
 }

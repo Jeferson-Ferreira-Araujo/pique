@@ -2,11 +2,12 @@ import React,{lazy,Suspense,useCallback,useEffect,useRef,useState,type FormEvent
 import {createRoot} from 'react-dom/client'
 import {io} from 'socket.io-client'
 import { ArrowDownRight, ArrowLeft, ArrowRight, AudioLines, Check, ChevronRight, CircleHelp, Clock3, Copy, DoorOpen, Footprints, Gamepad2, Hash, House, Link2, LockKeyhole, MapPin, Play, Plus, Radio, ScanLine, Settings2, Shirt, Sparkles, Trophy, UsersRound, X } from 'lucide-react'
-import { houses,spots,pique,neutralZone } from '../shared/map.mjs'
+import { houses,spots,pique,neutralZone,nearbyCover } from '../shared/map.mjs'
 import { defaults,type Outfit,type Position,type Profile,type Room,type Rules,type Settings } from '../shared/protocol'
 import {enableSound,sound} from './sound'
 import './style.css'
 
+const AnimationLab=lazy(()=>import('./AnimationLab'))
 const Vista=lazy(()=>import('./scene').then(m=>({default:m.Vista})))
 const DrawLineup=lazy(()=>import('./scene').then(m=>({default:m.DrawLineup})))
 const PlayScene=lazy(()=>import('./scene').then(m=>({default:m.PlayScene})))
@@ -19,7 +20,7 @@ type Snap={positions:Position[];doors:string[];spotted:string[];marked?:boolean}
 type Panel='create'|'join'|'nickname'|'style'|'ranking'|'history'|'settings'|'help'|'rules'
 type History={code:string;round:number;date:string;role:string;won:boolean;xp:number}
 const scheme=['#d99b42','#d15f52','#568f83','#799963','#7674a6','#4f729b']
-const initialOutfit={color:scheme[0],hair:0,style:0}
+const initialOutfit:Outfit={color:scheme[0],hair:0,style:0}
 const initialRules:Rules={min:4,max:8,hide:30,hunt:180,tag:14}
 const stored=(key:string)=>localStorage.getItem('pique:'+key)??''
 const remember=(key:string,value:string)=>localStorage.setItem('pique:'+key,value)
@@ -113,6 +114,7 @@ function App(){
   const [profile,setProfile]=useState<Profile>()
   const [count,setCount]=useState(0),[connected,setConnected]=useState(false),[room,setRoom]=useState<Room>(),[snap,setSnap]=useState<Snap>({positions:[],doors:[],spotted:[]})
   const [panel,setPanel]=useState<Panel>(),[name,setName]=useState(stored('name')),[code,setCode]=useState(new URLSearchParams(location.search).get('sala')??'')
+  const [animationLab,setAnimationLab]=useState(false)
   const [id,setId]=useState(''),[outfit,setOutfit]=useState<Outfit>(initialOutfit),[settings,setSettings]=useState<Settings>(defaults)
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const [ranking,setRanking]=useState<Profile[]>([]),[history,setHistory]=useState<History[]>([]),[rules,setRules]=useState(initialRules)
@@ -210,10 +212,12 @@ function App(){
   const spotted=active&&room?.phase==='hunt'&&me?.role==='seeker'
     ?(snap.spotted??[]).map(id=>room.players.find(p=>p.id===id)?.name).filter(Boolean):[]
   const atPique=own&&Math.hypot(own.x-pique.x,own.z-pique.z)<=pique.radius&&Math.abs(own.y)<.45
-  const interactLabel=atPique&&spotted.length?'Bater os nomes no pique':own?.hidden?'Sair do esconderijo':near?.kind==='door'?(snap.doors.includes(near.id)?'Fechar porta':'Abrir porta'):near?(me?.role==='seeker'?'Verificar ':'Entrar em ')+near.label:''
+  const interactLabel=atPique&&spotted.length?'Bater os nomes no pique':own?.cover?'Sair da cobertura':own?.hidden?'Sair do esconderijo':near?.kind==='door'?(snap.doors.includes(near.id)?'Fechar porta':'Abrir porta'):near?(me?.role==='seeker'?'Verificar ':'Entrar em ')+near.label:own&&nearbyCover(own)?'Encostar na parede':''
   const form=(e:FormEvent,fn:()=>void)=>{e.preventDefault();fn()}
   const titles:Record<Panel,string>={create:'Criar sala privada',join:'Entrar com código',nickname:'Qual é seu apelido?',style:'Seu personagem',ranking:'Ranking do bairro',history:'Histórico de partidas',settings:'Configurações',help:'Como jogar',rules:'Regras da sala'}
   const backdrop=<div className="vista"><FrameBoundary><Suspense fallback={<div className="scene-fallback">Preparando o bairro…</div>}><Vista/></Suspense></FrameBoundary></div>
+
+  if(animationLab)return <FrameBoundary><Suspense fallback={<div className="scene-fallback">Carregando cenário…</div>}><AnimationLab exit={()=>setAnimationLab(false)}/></Suspense></FrameBoundary>
 
   return <>
     {room?.phase==='draw'?<RoleDraw room={room} now={now} id={id} leave={leave}/>:(active||ending||celebrating)&&room?<main className="game">
@@ -259,6 +263,7 @@ function App(){
               <button className="action-card" disabled={busy} onClick={()=>{setRules(initialRules);open('create')}}><span className="card-icon peach"><Plus size={25}/></span><span className="card-copy"><strong>Criar sala privada</strong><small>Monte uma partida só para a sua turma.</small></span><ChevronRight className="card-arrow" size={19}/></button>
               <button className="action-card" disabled={busy} onClick={()=>open('join')}><span className="card-icon sage"><Hash size={24}/></span><span className="card-copy"><strong>Entrar com código</strong><small>Recebeu um convite? A sala está te esperando.</small></span><ChevronRight className="card-arrow" size={19}/></button>
             </div>
+            <button className="button secondary" style={{marginTop:12}} onClick={()=>setAnimationLab(true)}><Play size={16}/> Testar animações</button>
           </section>
           <section className="quick-grid" aria-label="Perfil e progresso">
             <button onClick={()=>authenticated(async()=>open('style'))}><span className="quick-icon gold"><Shirt size={20}/></span><span>Personalizar<small>Seu personagem</small></span><ChevronRight size={16}/></button>
@@ -285,7 +290,7 @@ function App(){
       {panel==='rules'&&<form className="form-stack" onSubmit={e=>form(e,()=>void task(async()=>{await send('rules',rules);close()}))}><RulesForm rules={rules} set={setRules} host/><button disabled={busy} className="button primary">Salvar regras <Check size={17}/></button></form>}
       {panel==='help'&&<div className="help-content"><p>Entre numa sala e marque que está pronto. Um jogador vira procurador e espera enquanto os demais se escondem.</p><p>Em primeira pessoa, mire na cabeça inteira do jogador, de qualquer lado. Quando o nome aparecer, volte ao círculo inicial para bater o nome. Use <kbd>E</kbd> para abrir portas ou verificar um esconderijo.</p><p>Quando o procurador sair do pique, os escondidos podem voltar à luz para se salvar, mesmo depois de avistados, se chegarem antes dele. O procurador vence ao capturar todos.</p><div className="key-grid"><span><kbd>W A S D</kbd> Mover</span><span><kbd>Mouse</kbd> Câmera</span><span><kbd>Shift</kbd> Correr</span><span><kbd>Ctrl</kbd> Agachar</span><span><kbd>Espaço</kbd> Pular</span><span><kbd>Esc</kbd> Menu</span></div><p>No celular, use o joystick, arraste o cenário para mover a câmera e toque nos botões.</p></div>}
       {panel==='settings'&&<div className="form-stack"><SettingsForm settings={settings} set={setSettings}/><button className="button primary" disabled={busy} onClick={()=>joined.current?void task(save):close()}>Salvar configurações <Check size={17}/></button></div>}
-      {panel==='style'&&<div className="form-stack"><div className="wardrobe"><FrameBoundary><Suspense><Wardrobe outfit={outfit}/></Suspense></FrameBoundary></div><div className="progress"><Sparkles size={18}/><strong>Nível {level(profile)}</strong><span>{profile?.xp??0} XP</span></div><progress value={(profile?.xp??0)%250} max={250}/><label>Cor da roupa</label><div className="swatches">{scheme.map((color,i)=><button key={color} aria-label={['Amarelo','Terracota','Verde água','Verde','Lilás','Azul'][i]} aria-pressed={outfit.color===color} style={{background:color}} onClick={()=>setOutfit({...outfit,color})}>{outfit.color===color&&<Check size={16}/>}</button>)}</div><label>Cabelo<select value={outfit.hair} onChange={e=>setOutfit({...outfit,hair:Number(e.target.value)})}><option value="0">Curto</option><option value="1">Cacheado</option><option value="2" disabled={(profile?.xp??0)<250}>Topete · 250 XP</option></select></label><label>Roupa<select value={outfit.style} onChange={e=>setOutfit({...outfit,style:Number(e.target.value)})}><option value="0">Camiseta lisa</option><option value="1" disabled={(profile?.xp??0)<100}>Camiseta com faixa · 100 XP</option></select></label><div className="achievement"><Trophy size={17}/> {(profile?.wins??0)>0?'Conquista desbloqueada · Primeira vitória':'Conquista · Vença a primeira rodada'}</div><div className="achievement"><Footprints size={17}/> {(profile?.games??0)>=5?'Conquista desbloqueada · Velho conhecido':'Conquista · Complete 5 rodadas'}</div><div className="achievement"><Sparkles size={17}/> {level(profile)>=3?'Conquista desbloqueada · Craque da Vila':'Conquista · Alcance o nível 3'}</div><button className="button primary" disabled={busy} onClick={()=>void task(save)}>Salvar personagem <Check size={17}/></button></div>}
+      {panel==='style'&&<div className="form-stack"><div className="wardrobe"><FrameBoundary><Suspense><Wardrobe outfit={outfit}/></Suspense></FrameBoundary></div><div className="progress"><Sparkles size={18}/><strong>Nível {level(profile)}</strong><span>{profile?.xp??0} XP</span></div><progress value={(profile?.xp??0)%250} max={250}/><label>Cor do perfil</label><div className="swatches">{scheme.map((color,i)=><button key={color} aria-label={['Amarelo','Terracota','Verde água','Verde','Lilás','Azul'][i]} aria-pressed={outfit.color===color} style={{background:color}} onClick={()=>setOutfit({...outfit,color})}>{outfit.color===color&&<Check size={16}/>}</button>)}</div><div className="achievement"><Trophy size={17}/> {(profile?.wins??0)>0?'Conquista desbloqueada · Primeira vitória':'Conquista · Vença a primeira rodada'}</div><div className="achievement"><Footprints size={17}/> {(profile?.games??0)>=5?'Conquista desbloqueada · Velho conhecido':'Conquista · Complete 5 rodadas'}</div><div className="achievement"><Sparkles size={17}/> {level(profile)>=3?'Conquista desbloqueada · Craque da Vila':'Conquista · Alcance o nível 3'}</div><button className="button primary" disabled={busy} onClick={()=>void task(save)}>Salvar personagem <Check size={17}/></button></div>}
       {panel==='ranking'&&(ranking.length?<div className="table-list">{ranking.map((p,i)=><div key={i}><span>{i+1}º</span><strong>{p.name}<small>{p.wins} vitórias · {p.games} rodadas</small></strong><b>{p.xp} XP</b></div>)}</div>:<div className="empty"><Trophy size={28}/><p>O ranking começa após a primeira rodada concluída.</p></div>)}
       {panel==='history'&&(history.length?<div className="table-list">{history.map((h,i)=><div key={i}><span>{h.won?'Vitória':'Rodada'}</span><strong>{h.code} · {h.round}<small>{h.role==='seeker'?'Procurador':'Escondido'} · {new Date(h.date).toLocaleDateString('pt-BR')}</small></strong><b>+{h.xp} XP</b></div>)}</div>:<div className="empty"><Clock3 size={28}/><p>Suas rodadas concluídas aparecerão aqui.</p></div>)}
     </Modal>}

@@ -41,7 +41,8 @@ block(-7.6,5.6,.9,.42,.7,'#504637','bicycle')
 block(7.6,8.9,.9,.42,.7,'#504637','bicycle')
 
 export const pique = {x:spawns[0][0],z:spawns[0][1],radius:1.2}
-export const eyeHeight = anim => anim==='crouch'?1.27*.68:1.27
+export const isCrouched = anim => anim.startsWith('crouch')||anim==='coverEnterLow'||anim==='coverExitLow'
+export const eyeHeight = anim => isCrouched(anim)?1.27*.68:1.27
 
 export const neutralZone = {x:10,z:18,width:6.5,depth:4.3}
 export function neutralSpawn(index) {
@@ -58,4 +59,22 @@ for (const side of [-1,1]) {
   for (const end of [-1,1]) {
     block(neutralZone.x+side*(neutralZone.width/2-.29),neutralZone.z+end*neutralZone.depth/2,.58,.13,.85,'#977458','neutral-fence')
   }
+}
+
+const coverWalls=blocks.filter(block=>['wall','house'].includes(block.kind)&&Math.min(block.w,block.d)<.6)
+export function nearbyCover(point){
+  if(Math.abs(point.y)>.42)return null
+  let closest=null
+  let best=.8
+  for(const wall of coverWalls){
+    const vertical=wall.w<wall.d
+    const lateral=vertical?point.z-wall.z:point.x-wall.x
+    if(Math.abs(lateral)>(vertical?wall.d:wall.w)/2-.2)continue
+    const offset=vertical?point.x-wall.x:point.z-wall.z
+    const distance=Math.abs(offset)-(vertical?wall.w:wall.d)/2
+    if(distance<0||distance>=best)continue
+    best=distance
+    closest={x:vertical?Math.sign(offset):0,z:vertical?0:Math.sign(offset)}
+  }
+  return closest
 }

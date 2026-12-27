@@ -2,8 +2,78 @@ import {pique} from '../shared/map.mjs'
 import {routeTo} from './navigation.mjs'
 import {aimAt} from './sight.mjs'
 
-const crateRoute=[[-2,10],[-4,8.35]]
-const yardRoute=[[2,9],[2,-4.8],[3.35,-4.8]]
+const hideouts=[
+  {id:'caixa',x:-4,z:8.35,container:true},
+  {id:'caixa2',x:3.35,z:-4.8,container:true},
+  {id:'garagem',x:-10,z:4.6,container:true},
+  {id:'galpao',x:11,z:-18,container:true},
+  {id:'muro-oeste',x:-12.2,z:8.7},
+  {id:'quintal-azul',x:7.8,z:-10.9},
+  {id:'arvore-norte',x:5,z:-13.1},
+  {id:'muro-leste',x:12,z:9.8}
+]
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+
+export function chooseHideout(room,bot,here,now,random=Math.random){
+  const ai=bot.bot
+  const occupied=new Set([...room.players.values()]
+    .filter(player=>player!==bot)
+    .flatMap(player=>[player.hidden,player.bot?.hidePlan?.id]))
+  const candidates=hideouts.filter(spot=>!occupied.has(spot.id)&&!ai.failedHides?.has(spot.id))
+  const budget=Math.max(5,(room.deadline-now)/1000*4.8)
+  const ranked=candidates.map(spot=>{
+    const cover=!room.physics.clear({...pique,y:1.27},{...spot,y:.85})
+    return {spot,score:Math.min(17,distance(pique,spot))*.45-distance(here,spot)*.15+
+      (cover?3:0)+(spot.container?1:0)+(spot.id===ai.lastHide?-9:0)+random()*3}
+  }).sort((a,b)=>b.score-a.score)
+  for(const {spot} of ranked){
+    const route=routeTo(here,spot,room.doors)
+    if(!route.length)continue
+    let previous=here,cost=0
+    for(const [x,z] of route){
+      const next={x,z}
+      cost+=distance(previous,next)
+      previous=next
+    }
+    if(cost<=budget)return {...spot,route}
+  }
+  return null
+}
+
+function driveHider(bot,here,interact,now){
+  const ai=bot.bot
+  if(!ai.hidePlan&&now>=ai.hidePlanAt){
+    ai.hidePlan=chooseHideout(bot.room,bot,here,now)
+    ai.hidePlanAt=now+850
+    ai.hideProgressAt=now
+    ai.hideProgress=here
+  }
+  const plan=ai.hidePlan
+  if(plan&&distance(here,ai.hideProgress)>.4){
+    ai.hideProgress=here
+    ai.hideProgressAt=now
+  }
+  if(plan&&distance(here,plan)<.31){
+    ai.lastHide=plan.id
+    if(plan.container&&!bot.hidden){
+      interact(bot)
+      if(!bot.hidden){
+        ai.failedHides.add(plan.id)
+        ai.hidePlan=null
+      }
+    }
+  }else if(plan&&now-ai.hideProgressAt>1500){
+    ai.failedHides.add(plan.id)
+    ai.hidePlan=null
+  }
+  const route=ai.hidePlan?.route??[]
+  while(route.length&&distance(here,{x:route[0][0],z:route[0][1]})<.28)route.shift()
+  const [x,z]=route[0]??[here.x,here.z]
+  const length=distance(here,{x,z})
+  bot.input={x:length?(x-here.x)/Math.max(length,.3):0,z:length?(z-here.z)/Math.max(length,.3):0,run:length>.6,crouch:!length}
+  if(length)bot.look=aimAt(here,{x,y:here.y,z,anim:here.anim})
+  bot.lastInput=now
+}
 const patrol=[
   [-2,10],[-4,8.35],[-2,7],[0,0],[2,-4.8],[3.35,-4.8],
   [2,-8],[0,-15],[-3,-9],[-2,1],[-6,3],[-8.45,3],[-6,3],[0,9]
@@ -32,6 +102,7 @@ export function driveBot(bot,here,players,position,visible,interact,now) {
     }
   }
   if(bot.hidden)return
+  if(!seeking){driveHider(bot,here,interact,now);return}
   const returning=seeking&&room.spotted.size>0
   let target
   if (seeking&&!returning) {
@@ -50,7 +121,7 @@ export function driveBot(bot,here,players,position,visible,interact,now) {
   }
   ai.returning=returning
 
-  const route=seeking?patrol:ai.index===0?crateRoute:yardRoute
+  const route=patrol
   const next=returning?(ai.trail.at(-1)??[pique.x,pique.z]):route[ai.waypoint]
   const [x,z]=target?[target.x,target.z]:next
   const distance=Math.hypot(x-here.x,z-here.z)
@@ -60,14 +131,13 @@ export function driveBot(bot,here,players,position,visible,interact,now) {
     else interact(bot)
   } else if (arrived&&!target) {
     ai.waypoint=(ai.waypoint+1)%route.length
-    if(seeking||ai.waypoint===0)interact(bot)
+    interact(bot)
   }
   bot.look=aimAt(here,target??{x,y:here.y,z,anim:here.anim})
   bot.input={
     x:arrived?0:(x-here.x)/distance,
     z:arrived?0:(z-here.z)/distance,
-    run:seeking&&Boolean(target||returning),
-    crouch:!seeking&&arrived
+    run:Boolean(target||returning)
   }
   bot.lastInput=now
 }

@@ -1,6 +1,7 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { spots, spawns, pique } from '../shared/map.mjs'
+import { animateMovement, coverMotion, toggleCover } from './avatar-motion.mjs'
 import { driveBot } from './bots.mjs'
 import { aimAt, headPosition, seesWholeHead } from './sight.mjs'
 import { sendToNeutral, updateNeutral, moveInNeutralArea } from './neutral.mjs'
@@ -25,7 +26,7 @@ const rulesFor = (r={}) => {
 }
 const position = p => {
   const {x,y,z}=p.body.translation()
-  return {id:p.id,x,y:y-.775,z,yaw:p.yaw,anim:p.anim,hidden:p.hidden}
+  return {id:p.id,x,y:y-.775,z,yaw:p.yaw,anim:p.anim,hidden:p.hidden,cover:Boolean(p.cover)}
 }
 const atPique = point => distance(point,pique)<=pique.radius&&Math.abs(point.y)<.45
 const DRAW_REVEAL_MS=2400
@@ -58,14 +59,16 @@ export function setupGame(io,store) {
     room.phase='results'
     room.deadline=Date.now()+CELEBRATION_MS
     for(const p of room.players.values()){
-      if(!room.winners.includes(p.id))continue
+      p.input=empty
+      p.lastInput=0
+      if(!room.winners.includes(p.id)||(p.neutral&&p.neutral.stage!=='arrived'))continue
       p.anim='celebrate'
       p.yaw=0
     }
     publish(room)
   }
   const stillWalking=room=>[...room.players.values()].some(p=>p.neutral&&p.neutral.stage!=='arrived')
-  async function finish(room,winners) {
+  async function finish(room,winners,{immediate=false}={}) {
     if (!active(room)) return
     room.phase='ending'
     room.saving=!room.training
@@ -76,7 +79,7 @@ export function setupGame(io,store) {
       p.hidden=null
       if(p.role==='hider'&&winners.includes(p.id))sendToNeutral(p)
     }
-    if(stillWalking(room))publish(room)
+    if(!immediate&&stillWalking(room))publish(room)
     else showCelebration(room)
     if (room.training) return
     try {
@@ -164,8 +167,8 @@ export function setupGame(io,store) {
       const [x,z]=spawns[p===seeker?0:spawn++]
       room.physics.remove(p.body)
       p.body=room.physics.spawn(x,z)
-      Object.assign(p,{role:p===seeker?'seeker':'hider',alive:true,saved:false,hidden:null,neutral:null,neutralSlot,input:empty,yaw:0,anim:'idle',vy:0,grounded:true,lastInput:0,look:{yaw:0,pitch:0}})
-      if(p.bot)Object.assign(p.bot,{waypoint:0,trail:[],returning:false,escaping:false,route:[],planAt:0})
+      Object.assign(p,{role:p===seeker?'seeker':'hider',alive:true,saved:false,hidden:null,neutral:null,neutralSlot,cover:null,gesture:null,airPeak:null,input:empty,yaw:0,anim:'idle',vy:0,grounded:true,lastInput:0,look:{yaw:0,pitch:0}})
+      if(p.bot)Object.assign(p.bot,{waypoint:0,trail:[],returning:false,escaping:false,route:[],planAt:0,hidePlan:null,hidePlanAt:0,failedHides:new Set()})
       room.participants.set(p.id,p.role)
       tell(p,p===seeker?'PREPARE-SE PARA PROCURAR!':'ESCONDA-SE!','start')
     }
@@ -213,7 +216,7 @@ export function setupGame(io,store) {
       return
     }
     const spot=near[0]
-    if (!spot) return
+    if(p.cover||!spot){toggleCover(p,here,Date.now());return}
     if (spot.kind==='door') {
       const open=!room.doors.has(spot.id)
       if (!open&&[...room.players.values()].some(other=>distance(position(other),spot)<.85)) return
@@ -236,10 +239,14 @@ export function setupGame(io,store) {
     const captured=[...room.spotted].map(id=>room.players.get(id)).filter(p=>p?.alive)
     room.spotted.clear()
     if(!captured.length)return
-    for(const p of captured)sendToNeutral(p)
+    const finalCapture=captured.length===activeHiders(room).length
+    for(const p of captured){
+      if(finalCapture){p.alive=false;p.hidden=null}
+      else sendToNeutral(p)
+    }
     announce(room,'found',seeker.name+' bateu o nome de '+captured.map(p=>p.name).join(', ')+'!')
-    if(activeHiders(room).length)publish(room)
-    else void finish(room,savedHiders(room).length?savedHiders(room):[seeker.id])
+    if(finalCapture)void finish(room,savedHiders(room).length?savedHiders(room):[seeker.id],{immediate:true})
+    else publish(room)
   }
   function updateHunt(room,now) {
     const seeker=room.players.get(room.seeker)
@@ -368,14 +375,14 @@ export function setupGame(io,store) {
       const profile=await store.get(p.id,p.name)
       const outfit=data.outfit
       const settings=data.settings
-      if (outfit&&palette.includes(outfit.color)&&Number.isInteger(outfit.hair)&&outfit.hair>=0&&outfit.hair<=(profile.xp>=250?2:1)&&[0,1].includes(outfit.style)&&(outfit.style===0||profile.xp>=100)) p.outfit=outfit
+      if (outfit&&palette.includes(outfit.color)&&Number.isInteger(outfit.hair)&&outfit.hair>=0&&outfit.hair<=(profile.xp>=250?2:1)&&[0,1].includes(outfit.style)&&(outfit.style===0||profile.xp>=100)) p.outfit={color:outfit.color,hair:outfit.hair,style:outfit.style}
       if (settings) p.settings={volume:limit(settings.volume,0,1,.45),quality:['low','high'].includes(settings.quality)?settings.quality:'high',sensitivity:limit(settings.sensitivity,.3,2,1)}
       await store.save(p.id,p.outfit,p.settings)
       if (p.room) publish(p.room)
       return {outfit:p.outfit,settings:p.settings}
     })
     socket.on('input',data=>{
-      if (!consume(true)||!p?.room||(!p.alive&&p.neutral?.stage!=='arrived')||!data||typeof data!=='object') return
+      if (!consume(true)||!p?.room||!active(p.room)||(!p.alive&&p.neutral?.stage!=='arrived')||!data||typeof data!=='object') return
       p.input={x:limit(data.x,-1,1,0),z:limit(data.z,-1,1,0),yaw:limit(data.yaw,-Math.PI,Math.PI,0),run:data.run===true,crouch:data.crouch===true,jump:data.jump===true}
       p.look={yaw:limit(data.yaw,-Math.PI,Math.PI,0),pitch:limit(data.pitch,-1.45,1.45,0)}
       p.lastInput=Date.now()
@@ -421,20 +428,21 @@ export function setupGame(io,store) {
         const spectator=p.neutral?.stage==='arrived'
         if(!active(room)||(!p.alive&&!spectator)||p.hidden||(room.phase==='hide'&&p.role==='seeker')) continue
         if(spectator&&p.anim==='celebrate'&&now<p.neutral.cheerUntil)continue
-        const input=now-p.lastInput<300?p.input:empty
+        const raw=now-p.lastInput<300?p.input:empty
+        const input=coverMotion(p,raw,position(p),now)
         const length=Math.hypot(input.x,input.z)
-        const speed=spectator?2.8:input.crouch?1.65:input.run?6:3.8
+        const speed=spectator?2.8:p.cover?1.35:input.crouch?1.65:input.run?6:3.2
         if(!spectator&&p.grounded&&input.jump&&!p.jumpHeld&&!input.crouch)p.vy=6.5
         p.jumpHeld=input.jump
         p.vy=Math.max(-14,p.vy-22*.05)
+        const wasGrounded=p.grounded
         p.grounded=moveInNeutralArea(room,p,{x:input.x/Math.max(1,length)*speed*.05,y:p.vy*.05,z:input.z/Math.max(1,length)*speed*.05})
         if(p.grounded)p.vy=0
-        if(now-p.lastInput<300)p.yaw=Math.atan2(-Math.sin(p.look.yaw),-Math.cos(p.look.yaw))
-        p.anim=length>.05?(input.run&&!spectator?'run':'walk'):input.crouch&&!spectator?'crouch':'idle'
+        animateMovement(p,input,{now,spectator,length,here:position(p),wasGrounded})
       }
       room.physics.update()
       if(room.phase==='hunt')updateHunt(room,now)
-      if(active(room)||room.phase==='ending'){
+      if(active(room)||room.phase==='ending'||room.phase==='results'){
         const pending=stillWalking(room)
         const arrived=updateNeutral(room,now)
         if(pending)room.physics.update()

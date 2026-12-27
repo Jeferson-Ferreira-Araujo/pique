@@ -1,7 +1,7 @@
 import {neutralSpawn,neutralZone,spots,insideNeutral} from '../shared/map.mjs'
 import {routeTo} from './navigation.mjs'
 
-const WALK_PER_TICK=.205
+const WALK_PER_TICK=.16
 const SLOT_TOLERANCE=.09
 const allDoors=new Set(spots.filter(spot=>spot.kind==='door').map(spot=>spot.id))
 const distanceTo=(point,goal)=>Math.hypot(point.x-goal.x,point.z-goal.z)
@@ -38,6 +38,8 @@ export function sendToNeutral(player) {
   player.neutral={stage:'approach',goal:{x,z},entry,route:[],planAt:0,passDoors:false}
   player.alive=false
   player.hidden=null
+  player.cover=null
+  player.gesture=null
   player.anim='walk'
 }
 
@@ -71,9 +73,11 @@ export function updateNeutral(room,now){
     if(walk.stage==='approach'&&distanceTo(here,walk.entry)>SLOT_TOLERANCE&&now>=walk.planAt){
       const avoidZone=point=>insideNeutral(point,.2)?10:0
       walk.planAt=now+650
-      walk.route=routeTo(here,walk.entry,room.doors,avoidZone,.33)
-      // A door must not be opened for active players just to let a spectator out.
-      walk.passDoors=!walk.route.length
+      if(!walk.passDoors){
+        walk.route=routeTo(here,walk.entry,room.doors,avoidZone,.33)
+        // Keep a required door pass for this approach, including during replans.
+        walk.passDoors=!walk.route.length
+      }
       if(walk.passDoors)walk.route=routeTo(here,walk.entry,allDoors,avoidZone,.31)
     }
     while(walk.route.length&&distanceTo(here,{x:walk.route[0][0],z:walk.route[0][1]})<=SLOT_TOLERANCE)walk.route.shift()

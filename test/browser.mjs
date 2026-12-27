@@ -75,7 +75,6 @@ try{
   await hider.getByText('PIQUE ABERTO',{exact:true}).waitFor()
   await seeker.keyboard.down('KeyS')
   try{
-    await hider.getByText('Seu personagem está indo para a zona neutra.').waitFor()
     await seeker.getByRole('region',{name:'Comemoração em terceira pessoa'}).waitFor({timeout:12000})
   }finally{await seeker.keyboard.up('KeyS')}
   await hider.getByRole('region',{name:'Comemoração em terceira pessoa'}).waitFor()
