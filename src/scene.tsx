@@ -7,7 +7,7 @@ import { blocks, houses, rugs, spots, trees, isCrouched, eyeHeight, pique, neutr
 import type { Player, Outfit, Position, Room, Settings } from '../shared/protocol'
 import { sound } from './sound'
 import {VirtualJoystick} from './VirtualJoystick'
-import { BedModel, ChairModel, RugModel, TableModel, WardrobeModel } from './furniture'
+import { BedModel, ChairModel, RugModel, SofaModel, TableModel, WardrobeModel } from './furniture'
 const MixamoAvatar=lazy(()=>import('./MixamoAvatar').then(m=>({default:m.MixamoAvatar})))
 
 type Vec=[number,number,number]
@@ -124,7 +124,7 @@ function NeutralZone(){
     </group>)}
   </group>
 }
-const furnitureModels:Record<string,(p:{w:number;d:number;h:number})=>React.JSX.Element>={wardrobe:WardrobeModel,table:TableModel,chair:ChairModel,bed:BedModel}
+const furnitureModels:Record<string,(p:{w:number;d:number;h:number})=>React.JSX.Element>={sofa:SofaModel,wardrobe:WardrobeModel,table:TableModel,chair:ChairModel,bed:BedModel}
 export const World=memo(function World({open=[]}:{open?:string[]}){
   return <>
     <Ground/><NeutralZone/>
@@ -137,11 +137,10 @@ export const World=memo(function World({open=[]}:{open?:string[]}){
       <Box at={[b.x,b.y,b.z]} size={[b.w,b.h,b.d]} color={b.tone}/>
       {b.kind==='wall'&&b.h===1.45&&<Box at={[b.x,1.46,b.z]} size={[b.w+.07,.13,b.d+.07]} color="#ab8263"/>}
       {b.kind==='furniture'&&b.h<1.5&&[-.29,0,.29].map(d=><Box key={d} at={[b.x,b.h*(.52+d),b.z+b.d/2+.012]} size={[b.w,.045,.04]} color="#80502f"/>)}
-      {b.kind==='sofa'&&<Box at={[b.x,b.h+.11,b.z-.25]} size={[b.w,.24,.23]} color="#ae684e"/>}
     </group>)}
     {houses.map(h=><group key={h.x+':'+h.z} position={[h.x,0,h.z]}>
-      <Box at={[0,.015,0]} size={[5.76,.03,5.76]} color="#c99f6b" shadow={false}/>
-      {[-2.4,-1.2,0,1.2,2.4].map(z=><Box key={z} at={[0,.032,z+.6]} size={[5.76,.006,.04]} color="#a98353" shadow={false}/>)}
+      <Box at={[0,.015,0]} size={[5.76,.03,5.76]} color="#e9c283" shadow={false}/>
+      {[-2.4,-1.2,0,1.2,2.4].map(z=><Box key={z} at={[0,.032,z+.6]} size={[5.76,.006,.04]} color="#cfa465" shadow={false}/>)}
       <Roof at={[0,3.15,0]} color={h.roof}/>
       <Box at={[0,3.14,3.12]} size={[6.55,.16,.2]} color="#945038"/>
       <Window x={-1.9} z={3.11}/><Window x={1.9} z={3.11}/>

@@ -25,7 +25,7 @@ const house = (id,x,z,tone,roof) => {
 // Sala de jantar e quarto: mesa com duas cadeiras, cama e tapete (só visual).
 // A frente das cadeiras (facing) é o ângulo em Y; 0 olha para +z.
 const interior = (x,z) => {
-  rugs.push({x:x-.3,z:z+.7,w:2.8,d:1.8,tone:'#c56f5b'})
+  rugs.push({x:x-.3,z:z+.7,w:2.8,d:1.8,tone:'#ff7a5c'})
   block(x-1.7,z+1,1.3,.8,.76,'#9a6641','table')
   block(x-1.95,z+.15,.46,.46,.5,'#be7956','chair',undefined,0)
   block(x-1.95,z+1.85,.46,.46,.5,'#be7956','chair',undefined,Math.PI)
