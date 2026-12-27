@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { spots, spawns, pique } from '../shared/map.mjs'
 import { driveBot } from './bots.mjs'
@@ -8,6 +8,15 @@ import { createPhysics } from './physics.mjs'
 
 const empty = {x:0,z:0,yaw:0,run:false,crouch:false,jump:false}
 const token = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+// O token é o segredo da sessão e só vai para o próprio cliente. O id público
+// (enviado a todos na sala) é derivado dele por hash e não permite recuperá-lo.
+const publicId = secret => {
+  const h=createHash('sha256').update('pique:'+secret).digest()
+  h[6]=(h[6]&0x0f)|0x40
+  h[8]=(h[8]&0x3f)|0x80
+  const x=h.subarray(0,16).toString('hex')
+  return `${x.slice(0,8)}-${x.slice(8,12)}-${x.slice(12,16)}-${x.slice(16,20)}-${x.slice(20,32)}`
+}
 const palette = ['#d99b42','#d15f52','#568f83','#799963','#7674a6','#4f729b']
 const limit = (n,min,max,fallback) => Number.isFinite(n) ? Math.max(min,Math.min(max,n)) : fallback
 const rulesFor = (r={}) => {
@@ -308,7 +317,8 @@ export function setupGame(io,store) {
       if (p||greeting) throw Error('Sessão já iniciada.')
       greeting=true
       try {
-        const id=typeof data.token==='string'&&token.test(data.token)?data.token:randomUUID()
+        const secret=typeof data.token==='string'&&token.test(data.token)?data.token:randomUUID()
+        const id=publicId(secret)
         const name=String(typeof data.name==='string'?data.name:'').trim().replace(/[\p{Cc}\p{Cf}]/gu,'').slice(0,22)
         if (name.length<2) throw Error('Digite um apelido com pelo menos 2 caracteres.')
         const profile=await store.get(id,name)
@@ -317,7 +327,7 @@ export function setupGame(io,store) {
         p={id,name,socket,outfit:profile.outfit??{color:palette[0],hair:0,style:0},settings:profile.settings}
         online.set(id,p)
         presence()
-        return {id,profile}
+        return {id,token:secret,profile}
       } finally {greeting=false}
     },false)
     event('create',data=>make(p,data.private!==false,data.rules))

@@ -35,8 +35,9 @@ async function connect(url,name){
   const connected=once(socket,'connect')
   socket.connect()
   await connected
-  const {id}=await command(client,'hello',{name})
+  const {id,token}=await command(client,'hello',{name})
   client.id=id
+  client.token=token
   client.position=()=>client.snapshot?.positions.find(p=>p.id===id)
   return client
 }
@@ -207,4 +208,34 @@ test('jogadores salvos observam da zona neutra e comemoram juntos',async t=>{
   assert.deepEqual(new Set(seeker.room.winners),new Set([hider.id,other.id]))
   await until(()=>seeker.snapshot.positions.length===2&&seeker.snapshot.positions.every(p=>p.anim==='celebrate'))
   assert.ok(seeker.events.some(event=>event.kind==='saved'))
+})
+
+test('o id público não permite assumir a sessão de outro jogador',async t=>{
+  const app=await createApplication({database:''})
+  app.server.listen(0,'127.0.0.1')
+  await once(app.server,'listening')
+  const url='http://127.0.0.1:'+app.server.address().port
+  const clients=[]
+  t.after(async()=>{for(const c of clients)c.socket.disconnect();await app.close()})
+  const victim=await connect(url,'Vitima');clients.push(victim)
+  const attacker=await connect(url,'Intruso');clients.push(attacker)
+  const {code}=await command(victim,'create',{private:true})
+  await command(attacker,'join',{code})
+  await until(()=>attacker.room?.players.length===2)
+  const seen=attacker.room.players.find(p=>p.name==='Vitima')
+  assert.equal(seen.id,victim.id)
+  assert.equal(JSON.stringify(attacker.room).includes(victim.token),false)
+  const raw=()=>{
+    const socket=io(url,{transports:['websocket'],forceNew:true,reconnection:false})
+    clients.push({socket})
+    return once(socket,'connect').then(()=>socket)
+  }
+  const hello=(socket,data)=>new Promise(r=>socket.emit('hello',data,r))
+  const fake=await raw()
+  const again=(await hello(fake,{name:'Outro',token:seen.id})).data
+  assert.notEqual(again.id,victim.id)
+  assert.equal(victim.socket.connected,true)
+  const same=await hello(await raw(),{name:'Vitima',token:victim.token})
+  assert.equal(same.data.id,victim.id)
+  await until(()=>!victim.socket.connected)
 })

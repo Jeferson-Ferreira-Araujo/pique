@@ -127,8 +127,8 @@ function App(){
     if(p.settings)setSettings(p.settings)
   },[])
   const hello=useCallback(async(n:string)=>{
-    const result=await send<{id:string;profile:Profile}>('hello',{name:n,token:stored('token')})
-    remember('token',result.id);remember('name',result.profile.name)
+    const result=await send<{id:string;token:string;profile:Profile}>('hello',{name:n,token:stored('token')})
+    remember('token',result.token);remember('name',result.profile.name)
     setName(result.profile.name);setId(result.id);refreshProfile(result.profile);joined.current=true
   },[refreshProfile])
   useEffect(()=>{
