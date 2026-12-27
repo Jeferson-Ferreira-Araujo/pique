@@ -3,6 +3,7 @@ import {Canvas,useFrame} from '@react-three/fiber'
 import {ArrowLeft,Check,RotateCcw} from 'lucide-react'
 import * as THREE from 'three'
 import {blocks,pique,spots,nearbyCover} from '../shared/map.mjs'
+import {backyardView} from './Backyard'
 import {Lighting,World} from './scene'
 import {MixamoAvatar} from './MixamoAvatar'
 import {VirtualJoystick} from './VirtualJoystick'
@@ -15,7 +16,7 @@ const barriers=[
   ...spots.filter(spot=>spot.kind==='door').map(door=>({...door,bottom:0,top:door.h}))
 ]
 const gameKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','Space','ControlLeft','ControlRight','KeyE'])
-type Controls={keys:Set<string>;reset:boolean;crouch:boolean;coverRequested:boolean;preview:AnimationState|null;axis:{x:number;z:number;run:boolean}}
+type Controls={keys:Set<string>;reset:[number,number,number]|null;crouch:boolean;coverRequested:boolean;preview:AnimationState|null;axis:{x:number;z:number;run:boolean}}
 const spawn:[number,number,number]=[pique.x,0,pique.z]
 function canMove(x:number,y:number,z:number){
   const radius=.3
@@ -41,8 +42,8 @@ function TestCharacter({tuning,controls,onState,replay}:{tuning:AnimationTuning;
     const {keys,preview}=controls.current
 
     if(controls.current.reset){
-      controls.current.reset=false
-      actor.position.set(pique.x,0,pique.z)
+      actor.position.set(...controls.current.reset)
+      controls.current.reset=null
       actor.rotation.y=0
       cameraTarget.current.copy(actor.position)
       velocity.current=0
@@ -166,7 +167,7 @@ export default function AnimationLab({exit}:{exit:()=>void}){
   const catalog=useRef<HTMLElement>(null)
   const [status,setStatus]=useState('')
   const replay=useRef(0)
-  const controls=useRef<Controls>({keys:new Set(),reset:false,crouch:false,coverRequested:false,preview:null,axis:{x:0,z:0,run:false}})
+  const controls=useRef<Controls>({keys:new Set(),reset:null,crouch:false,coverRequested:false,preview:null,axis:{x:0,z:0,run:false}})
   useEffect(()=>{
     const down=(event:KeyboardEvent)=>{
       if(!gameKeys.has(event.code))return
@@ -257,9 +258,12 @@ export default function AnimationLab({exit}:{exit:()=>void}){
             }}>Cobertura</button>
           </div>
         </div>
-        <button className="lab-reset-position" onClick={()=>{controls.current.preview=null;controls.current.reset=true}}>
+        <div className="lab-location-buttons">
+        <button className="lab-reset-position" onClick={()=>{controls.current.preview=null;controls.current.reset=backyardView}}>Ver quintal</button>
+        <button className="lab-reset-position" onClick={()=>{controls.current.preview=null;controls.current.reset=spawn}}>
           <RotateCcw size={15}/> Reposicionar
         </button>
+        </div>
       </div>
       </div>
       <section className="lab-catalog" aria-labelledby="lab-catalog-heading" ref={catalog}>

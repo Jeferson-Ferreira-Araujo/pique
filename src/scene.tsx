@@ -6,6 +6,7 @@ import type { Socket } from 'socket.io-client'
 import { blocks, houses, rugs, spots, trees, isCrouched, eyeHeight, pique, neutralZone } from '../shared/map.mjs'
 import type { Player, Outfit, Position, Room, Settings } from '../shared/protocol'
 import { sound } from './sound'
+import {Backyard,backyardTree,shed} from './Backyard'
 import {VirtualJoystick} from './VirtualJoystick'
 import * as Cartoon from './furniture'
 import * as Real from './furniture-real'
@@ -133,13 +134,13 @@ function NeutralZone(){
 const furnitureModels:Record<string,(p:{w:number;d:number;h:number})=>React.JSX.Element>={sofa:SofaModel,wardrobe:WardrobeModel,table:TableModel,chair:ChairModel,bed:BedModel}
 export const World=memo(function World({open=[]}:{open?:string[]}){
   return <>
-    <Ground/><NeutralZone/>
+    <Ground/><NeutralZone/><Backyard/>
     {rugs.map((r,i)=><group key={i} position={[r.x,0,r.z]}><RugModel w={r.w} d={r.d} color={r.tone}/></group>)}
     {blocks.filter(b=>furnitureModels[b.kind]).map((b,i)=>{
       const Model=furnitureModels[b.kind]
       return <group key={i} position={[b.x,0,b.z]} rotation={[0,b.facing??0,0]}><Model w={b.w} d={b.d} h={b.h}/></group>
     })}
-    {blocks.filter(b=>b.kind!=='trunk'&&b.kind!=='bicycle'&&!furnitureModels[b.kind]).map((b,i)=><group key={i}>
+    {blocks.filter(b=>b.kind!=='trunk'&&b.kind!=='bicycle'&&!furnitureModels[b.kind]&&!(b.kind==='furniture'&&b.x===shed.x&&b.z===shed.z)).map((b,i)=><group key={i}>
       <Box at={[b.x,b.y,b.z]} size={[b.w,b.h,b.d]} color={b.tone}/>
       {b.kind==='wall'&&b.h===1.45&&<Box at={[b.x,1.46,b.z]} size={[b.w+.07,.13,b.d+.07]} color="#ab8263"/>}
       {b.kind==='furniture'&&b.h<1.5&&[-.29,0,.29].map(d=><Box key={d} at={[b.x,b.h*(.52+d),b.z+b.d/2+.012]} size={[b.w,.045,.04]} color="#80502f"/>)}
@@ -162,12 +163,11 @@ export const World=memo(function World({open=[]}:{open?:string[]}){
       {[.25,.75,1.25,1.75].map(x=><Box key={x} at={[x,0,.101]} size={[.034,s.h,.022]} color="#527a68"/>)}
       <Ball at={[s.w-.2,0,.15]} size={[.075,.07,.055]} color="#e2b65e" detail={0}/>
     </group>)}
-    {spots.filter(s=>s.kind==='hide'&&s.h>1.5&&s.label!=='armário').map(s=><group key={s.id} position={[s.x,0,s.z]}>
+    {spots.filter(s=>s.kind==='hide'&&s.h>1.5&&s.label!=='armário'&&s.id!=='galpao').map(s=><group key={s.id} position={[s.x,0,s.z]}>
       <Box at={[0,s.h*.5,s.d*.51]} size={[.035,s.h,.026]} color="#594332"/>
       <Box at={[.13,s.h*.51,s.d*.53]} size={[.055,.19,.042]} color="#e7bc76"/>
-      {s.id==='galpao'&&<Roof at={[0,s.h,0]} color="#795c49" width={3.4} depth={2.8}/>}
     </group>)}
-    {trees.map((t,i)=><Tree key={i} {...t} i={i}/>)}
+    {trees.map((t,i)=>t.x===backyardTree.x&&t.z===backyardTree.z?null:<Tree key={i} {...t} i={i}/>)}
     {[[-12,6],[12,9],[-12,-9],[12,-11]].map(([x,z],i)=><group key={x+':'+z}>
       {[-1.7,1.7].map(d=><Box key={d} at={[x+d,1,z]} size={[.09,2,.09]} color="#846b53"/>)}
       <Box at={[x,1.88,z]} size={[3.45,.026,.026]} color="#f4dfb7" shadow={false}/>
