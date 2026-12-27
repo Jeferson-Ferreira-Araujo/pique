@@ -1,7 +1,7 @@
 import React,{lazy,Suspense,useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
 import {io} from 'socket.io-client'
-import { ArrowDownRight, ArrowLeft, ArrowRight, AudioLines, Check, ChevronRight, CircleHelp, Clock3, Copy, DoorOpen, Footprints, Gamepad2, Hash, House, LockKeyhole, MapPin, Play, Plus, Radio, ScanLine, Settings2, Shirt, Sparkles, Trophy, UsersRound, X } from 'lucide-react'
+import { ArrowDownRight, ArrowLeft, ArrowRight, AudioLines, Check, ChevronRight, CircleHelp, Clock3, Copy, DoorOpen, Footprints, Gamepad2, Hash, House, Link2, LockKeyhole, MapPin, Play, Plus, Radio, ScanLine, Settings2, Shirt, Sparkles, Trophy, UsersRound, X } from 'lucide-react'
 import { houses,spots,pique,neutralZone } from '../shared/map.mjs'
 import { defaults,type Outfit,type Position,type Profile,type Room,type Rules,type Settings } from '../shared/protocol'
 import {enableSound,sound} from './sound'
@@ -119,7 +119,7 @@ function App(){
   const [alerts,setAlerts]=useState<RoundAlert[]>([])
   const alertId=useRef(0)
   const [now,setNow]=useState(Date.now()),[paused,setPaused]=useState(false)
-  const timer=useRef<number>(0), volume=useRef(settings.volume), pending=useRef<(()=>Promise<void>)|null>(null), joined=useRef(false), clockOffset=useRef(0)
+  const timer=useRef<number>(0), volume=useRef(settings.volume), pending=useRef<(()=>Promise<void>)|null>(null), joined=useRef(false), clockOffset=useRef(0), invite=useRef(/^[A-Z0-9]{6}$/.exec((new URLSearchParams(location.search).get('sala')??'').trim().toUpperCase())?.[0]??'')
   volume.current=settings.volume
   const refreshProfile=useCallback((p:Profile)=>{
     setProfile(p)
@@ -132,7 +132,15 @@ function App(){
     setName(result.profile.name);setId(result.id);refreshProfile(result.profile);joined.current=true
   },[refreshProfile])
   useEffect(()=>{
-    const onConnect=()=>{setConnected(true);if(stored('name'))void hello(stored('name')).catch(e=>setError(e.message))}
+    const onConnect=()=>{
+      setConnected(true)
+      const invited=invite.current
+      invite.current=''
+      if(invited)window.history.replaceState(null,'',location.pathname)
+      const join=()=>enter('join',{code:invited})
+      if(stored('name'))void hello(stored('name')).then(()=>{if(invited)void task(join)}).catch(e=>setError(e.message))
+      else if(invited){setCode(invited);pending.current=join;open('nickname')}
+    }
     const drop=()=>{setAlerts([]);setConnected(false);setRoom(undefined);joined.current=false;setSnap({positions:[],doors:[],spotted:[]});setCount(0)}
     const offline=()=>setError('Conexão indisponível. O navegador tentará reconectar.')
     const notice=({message,sound:effect}:{message:string;sound:string})=>{
@@ -259,7 +267,7 @@ function App(){
           </section>
         </>:<section className="room-page">
           <button className="text-button" onClick={leave}><ArrowLeft size={17}/> Voltar ao lobby</button>
-          <div className="room-banner">{backdrop}<div className="hero-wash"/><div className="room-banner-content"><div className="eyebrow"><Radio size={16}/> {room.training?'TREINO COM BOTS':room.private?'SALA PRIVADA':'SALA PÚBLICA'}</div><h1>{intermission?'Próxima rodada':'Sua turma na Vila'}</h1><p>{intermission?'O sorteio começa em '+seconds+' s.':'Compartilhe o código e prepare a turma para jogar.'}</p>{!room.training&&<button className="button hero-button" onClick={()=>void task(async()=>{await copyCode(room.code);setMessage('Código copiado!');window.clearTimeout(timer.current);timer.current=window.setTimeout(()=>setMessage(''),2400)})}>{room.code} <Copy size={18}/></button>}{message==='Código copiado!'&&<p role="status">{message}</p>}</div></div>
+          <div className="room-banner">{backdrop}<div className="hero-wash"/><div className="room-banner-content"><div className="eyebrow"><Radio size={16}/> {room.training?'TREINO COM BOTS':room.private?'SALA PRIVADA':'SALA PÚBLICA'}</div><h1>{intermission?'Próxima rodada':'Sua turma na Vila'}</h1><p>{intermission?'O sorteio começa em '+seconds+' s.':'Compartilhe o código e prepare a turma para jogar.'}</p>{!room.training&&<><button className="button hero-button" onClick={()=>void task(async()=>{await copyCode(room.code);setMessage('Código copiado!');window.clearTimeout(timer.current);timer.current=window.setTimeout(()=>setMessage(''),2400)})}>{room.code} <Copy size={18}/></button><button className="button button secondary" onClick={()=>void task(async()=>{await copyCode(location.origin+'/?sala='+room.code);setMessage('Link de convite copiado!');window.clearTimeout(timer.current);timer.current=window.setTimeout(()=>setMessage(''),2400)})}>Copiar link <Link2 size={18}/></button></>}{message==='Código copiado!'&&<p role="status">{message}</p>}</div></div>
           {error&&!panel&&<div className="error" role="alert">{error}</div>}
           <div className="room-grid"><section className="paper"><h2><UsersRound size={22}/> Jogadores <span>{room.players.length}/{room.rules.max}</span></h2>{room.players.map(p=><div className="player-row" key={p.id}><i style={{background:p.outfit.color}}/><strong>{p.name}{p.bot?' (bot)':p.id===id?' (você)':''}<small>{p.id===room.host?'Anfitrião':p.role==='seeker'?'Procurador':p.role==='hider'?'Escondido':'Participante'}</small></strong>{!room.training&&!intermission&&<span className={p.ready?'ready':''}>{p.ready?'Pronto':'Aguardando'}</span>}</div>)}</section>
           <section className="paper room-actions"><h2><Gamepad2 size={22}/> {intermission?'Sorteio automático':'Preparação'}</h2>{intermission?<p>A turma continua na mesma sala.</p>:room.training?<p>Nas próximas rodadas, os bots também podem procurar você.</p>:<><p>Mínimo de {room.rules.min} jogadores. Todos precisam ficar prontos para começar.</p><button className="button secondary" disabled={busy} onClick={()=>void task(async()=>{await send('ready')})}>{me?.ready?'Cancelar pronto':'Estou pronto'} <Check size={18}/></button></>}
