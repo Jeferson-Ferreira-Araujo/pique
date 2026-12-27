@@ -2,12 +2,13 @@ export const blocks = []
 export const spots = []
 export const houses = []
 export const trees = []
+export const rugs = []
 export const spawns = [[0,13],[-4,11],[4,11],[0,7],[-7,5],[7,5],[-4,-5],[4,-5],[0,-10],[0,-17]]
-const block = (x,z,w,d,h,tone,kind='wall',y=h/2) => blocks.push({x,z,w,d,h,y,tone,kind})
+const block = (x,z,w,d,h,tone,kind='wall',y=h/2,facing=0) => blocks.push({x,z,w,d,h,y,tone,kind,facing})
 const door = (id,x,z,w,tone) => spots.push({id,x,z,w,d:.18,h:2.15,tone,kind:'door',label:'porta'})
 const hide = (id,x,z,w,d,h,tone,label) => {
   spots.push({id,x,z,w,d,h,tone,label,kind:'hide'})
-  block(x,z,w,d,h,tone,'furniture')
+  block(x,z,w,d,h,tone,label==='armário'?'wardrobe':'furniture')
 }
 const house = (id,x,z,tone,roof) => {
   houses.push({x,z,tone,roof})
@@ -21,7 +22,17 @@ const house = (id,x,z,tone,roof) => {
   hide(id+'a',x-1.65,z-1.85,1.42,.8,1.92,'#835334','armário')
   block(x+1.75,z-.9,1.32,.77,.94,'#be7956','sofa')
 }
+// Sala de jantar e quarto: mesa com duas cadeiras, cama e tapete (só visual).
+// A frente das cadeiras (facing) é o ângulo em Y; 0 olha para +z.
+const interior = (x,z) => {
+  rugs.push({x:x-.3,z:z+.7,w:2.8,d:1.8,tone:'#c56f5b'})
+  block(x-1.7,z+1,1.3,.8,.76,'#9a6641','table')
+  block(x-1.95,z+.15,.46,.46,.5,'#be7956','chair',undefined,0)
+  block(x-1.95,z+1.85,.46,.46,.5,'#be7956','chair',undefined,Math.PI)
+  block(x+2.2,z+1.85,1.2,2,.55,'#6d9e98','bed')
+}
 house('rosa',-10,-5,'#e8977f','#a64f3a')
+interior(-10,-5)
 house('azul',10,-7,'#74a9a3','#a94e3b')
 house('verde',-11,-16,'#9dad79','#80473f')
 house('solar',10,5,'#edba70','#ab543e')

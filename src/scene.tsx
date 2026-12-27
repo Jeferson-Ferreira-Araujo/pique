@@ -1,11 +1,13 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import type React from 'react'
 import { Suspense, lazy, memo, useEffect, useMemo, useRef, type MutableRefObject, type PointerEvent } from 'react'
 import * as THREE from 'three'
 import type { Socket } from 'socket.io-client'
-import { blocks, houses, spots, trees, isCrouched, eyeHeight, pique, neutralZone } from '../shared/map.mjs'
+import { blocks, houses, rugs, spots, trees, isCrouched, eyeHeight, pique, neutralZone } from '../shared/map.mjs'
 import type { Player, Outfit, Position, Room, Settings } from '../shared/protocol'
 import { sound } from './sound'
 import {VirtualJoystick} from './VirtualJoystick'
+import { BedModel, ChairModel, RugModel, TableModel, WardrobeModel } from './furniture'
 const MixamoAvatar=lazy(()=>import('./MixamoAvatar').then(m=>({default:m.MixamoAvatar})))
 
 type Vec=[number,number,number]
@@ -122,16 +124,24 @@ function NeutralZone(){
     </group>)}
   </group>
 }
+const furnitureModels:Record<string,(p:{w:number;d:number;h:number})=>React.JSX.Element>={wardrobe:WardrobeModel,table:TableModel,chair:ChairModel,bed:BedModel}
 export const World=memo(function World({open=[]}:{open?:string[]}){
   return <>
     <Ground/><NeutralZone/>
-    {blocks.filter(b=>b.kind!=='trunk'&&b.kind!=='bicycle').map((b,i)=><group key={i}>
+    {rugs.map((r,i)=><group key={i} position={[r.x,0,r.z]}><RugModel w={r.w} d={r.d} color={r.tone}/></group>)}
+    {blocks.filter(b=>furnitureModels[b.kind]).map((b,i)=>{
+      const Model=furnitureModels[b.kind]
+      return <group key={i} position={[b.x,0,b.z]} rotation={[0,b.facing??0,0]}><Model w={b.w} d={b.d} h={b.h}/></group>
+    })}
+    {blocks.filter(b=>b.kind!=='trunk'&&b.kind!=='bicycle'&&!furnitureModels[b.kind]).map((b,i)=><group key={i}>
       <Box at={[b.x,b.y,b.z]} size={[b.w,b.h,b.d]} color={b.tone}/>
       {b.kind==='wall'&&b.h===1.45&&<Box at={[b.x,1.46,b.z]} size={[b.w+.07,.13,b.d+.07]} color="#ab8263"/>}
       {b.kind==='furniture'&&b.h<1.5&&[-.29,0,.29].map(d=><Box key={d} at={[b.x,b.h*(.52+d),b.z+b.d/2+.012]} size={[b.w,.045,.04]} color="#80502f"/>)}
       {b.kind==='sofa'&&<Box at={[b.x,b.h+.11,b.z-.25]} size={[b.w,.24,.23]} color="#ae684e"/>}
     </group>)}
     {houses.map(h=><group key={h.x+':'+h.z} position={[h.x,0,h.z]}>
+      <Box at={[0,.015,0]} size={[5.76,.03,5.76]} color="#c99f6b" shadow={false}/>
+      {[-2.4,-1.2,0,1.2,2.4].map(z=><Box key={z} at={[0,.032,z+.6]} size={[5.76,.006,.04]} color="#a98353" shadow={false}/>)}
       <Roof at={[0,3.15,0]} color={h.roof}/>
       <Box at={[0,3.14,3.12]} size={[6.55,.16,.2]} color="#945038"/>
       <Window x={-1.9} z={3.11}/><Window x={1.9} z={3.11}/>
@@ -145,7 +155,7 @@ export const World=memo(function World({open=[]}:{open?:string[]}){
       {[.25,.75,1.25,1.75].map(x=><Box key={x} at={[x,0,.101]} size={[.034,s.h,.022]} color="#527a68"/>)}
       <Ball at={[s.w-.2,0,.15]} size={[.075,.07,.055]} color="#e2b65e" detail={0}/>
     </group>)}
-    {spots.filter(s=>s.kind==='hide'&&s.h>1.5).map(s=><group key={s.id} position={[s.x,0,s.z]}>
+    {spots.filter(s=>s.kind==='hide'&&s.h>1.5&&s.label!=='armário').map(s=><group key={s.id} position={[s.x,0,s.z]}>
       <Box at={[0,s.h*.5,s.d*.51]} size={[.035,s.h,.026]} color="#594332"/>
       <Box at={[.13,s.h*.51,s.d*.53]} size={[.055,.19,.042]} color="#e7bc76"/>
       {s.id==='galpao'&&<Roof at={[0,s.h,0]} color="#795c49" width={3.4} depth={2.8}/>}
