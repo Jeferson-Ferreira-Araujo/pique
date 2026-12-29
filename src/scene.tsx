@@ -13,6 +13,24 @@ import * as Real from './furniture-real'
 import { planks } from './textures'
 // Comparação de estilos: ?estilo=realista mostra a versão semi-realista.
 const realistic=typeof location!=='undefined'&&new URLSearchParams(location.search).get('estilo')==='realista'
+// ?luz=dourada: fim de tarde, com céu, sombras longas e pós-processamento.
+const golden=typeof location!=='undefined'&&new URLSearchParams(location.search).get('luz')==='dourada'
+const Effects=lazy(()=>import('./effects'))
+const skyTexture=(()=>{
+  if(!golden)return null
+  const canvas=document.createElement('canvas');canvas.width=2;canvas.height=256
+  const g=canvas.getContext('2d')!,gradient=g.createLinearGradient(0,0,0,256)
+  gradient.addColorStop(0,'#4f9fe0');gradient.addColorStop(.55,'#a9d6ee');gradient.addColorStop(.85,'#fbe2b0');gradient.addColorStop(1,'#ffd08a')
+  g.fillStyle=gradient;g.fillRect(0,0,2,256)
+  const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;return t
+})()
+// Céu e névoa: o padrão do jogo, ou a versão de fim de tarde.
+export function SkyFog({color,fog,near,far}:{color:string;fog:string;near:number;far:number}){
+  return golden
+    ?<><primitive attach="background" object={skyTexture!}/><fog attach="fog" args={['#f3cf9c',Math.max(near-8,24),far+8]}/></>
+    :<><color attach="background" args={[color]}/><fog attach="fog" args={[fog,near,far]}/></>
+}
+export const GoldenEffects=({bloom=true}:{bloom?:boolean})=>golden?<Suspense fallback={null}><Effects bloom={bloom}/></Suspense>:null
 const Style=realistic?Real:Cartoon
 const {BedModel,ChairModel,RugModel,SofaModel,TableModel,WardrobeModel}=Style
 const MixamoAvatar=lazy(()=>import('./MixamoAvatar').then(m=>({default:m.MixamoAvatar})))
@@ -235,6 +253,11 @@ function Avatar({outfit=defaults,motion,still=false}:{outfit?:Outfit;motion?:Mut
 }
 
 export function Lighting({high}:{high:boolean}){
+  if(golden)return <>
+    <hemisphereLight args={['#cfe2ff','#d9a56b',2.3]}/>
+    <directionalLight position={[-17,11,9]} intensity={2.9} color="#ffc27a" castShadow={high} shadow-mapSize={[2048,2048]} shadow-camera-left={-27} shadow-camera-right={27} shadow-camera-top={27} shadow-camera-bottom={-27} shadow-camera-far={70} shadow-normalBias={.04} shadow-bias={-.0003} shadow-radius={3}/>
+    <directionalLight position={[14,8,-9]} intensity={.9} color="#a9cdff"/>
+  </>
   return <>
     <hemisphereLight args={['#fff0d6','#a9926f',2.1]}/>
     <directionalLight position={[-13,19,9]} intensity={2.45} color="#ffe6b4" castShadow={high} shadow-mapSize={[1024,1024]} shadow-camera-left={-24} shadow-camera-right={24} shadow-camera-top={24} shadow-camera-bottom={-24} shadow-normalBias={.035} shadow-bias={-.00025}/>
@@ -244,9 +267,9 @@ export function Lighting({high}:{high:boolean}){
 export function Vista(){
   const view=useRef<THREE.Group>(null)
   return <Canvas aria-label="Vista 3D do bairro" shadows dpr={[1,1.5]} camera={{position:[11,8,19],fov:42}} gl={{antialias:true}} frameloop="demand">
-    <color attach="background" args={['#bdd7d2']}/><fog attach="fog" args={['#d4dfc7',34,73]}/>
+    <SkyFog color="#bdd7d2" fog="#d4dfc7" near={34} far={73}/>
     <VistaCamera/>
-    <Lighting high/>
+    <Lighting high/><GoldenEffects/>
     <group ref={view}><World/>
       <group position={[-.25,0,8.3]} rotation={[0,.68,0]} scale={1.55}><Avatar outfit={defaults} still/></group>
       <group position={[-.4,0,4.5]} rotation={[0,.83,0]} scale={1.31}><Avatar outfit={{color:'#568f83',hair:1,style:0}} still/></group>
@@ -431,8 +454,8 @@ export function PlayScene({snapshot,room,id,socket,settings,paused,toggle,intera
     }
   }} onLostPointerCapture={()=>{drag.current=null}}>
     <Canvas shadows={settings.quality==='high'} dpr={settings.quality==='high'?[1,1.5]:1} camera={{fov:56,near:.08,far:96}} gl={{antialias:settings.quality==='high'}}>
-      <color attach="background" args={['#bfd9d5']}/><fog attach="fog" args={['#cbdccd',37,75]}/>
-      {!blocked&&<><Lighting high={settings.quality==='high'}/><World open={snapshot.doors}/>{room.piqueOpen&&!celebrating&&<PiqueBeacon/>}
+      <SkyFog color="#bfd9d5" fog="#cbdccd" near={37} far={75}/>
+      {!blocked&&<><Lighting high={settings.quality==='high'}/><GoldenEffects bloom={settings.quality==='high'}/><World open={snapshot.doors}/>{room.piqueOpen&&!celebrating&&<PiqueBeacon/>}
       {(celebrating?winners:snapshot.positions.filter(p=>spectating||p.id!==followed?.id)).map(p=><Puppet key={p.id+(celebrating?'-results':'')} p={p} outfit={room.players.find(m=>m.id===p.id)?.outfit}/>)}
       </>}
       {celebrating?<CelebrationCamera winners={winners} team={room.players.some(p=>p.role==='hider'&&room.winners.includes(p.id))}/>:<Follow target={followed} view={view} guide={guide} walking={me?.neutral==='walking'} spectating={spectating} socket={socket} paused={paused||blocked||(!me?.alive&&!spectating)||room.phase==='ending'} settings={settings}/>}
