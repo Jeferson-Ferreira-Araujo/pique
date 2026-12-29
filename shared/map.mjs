@@ -8,7 +8,7 @@ const block = (x,z,w,d,h,tone,kind='wall',y=h/2,facing=0) => blocks.push({x,z,w,
 const door = (id,x,z,w,tone) => spots.push({id,x,z,w,d:.18,h:2.15,tone,kind:'door',label:'porta'})
 const hide = (id,x,z,w,d,h,tone,label) => {
   spots.push({id,x,z,w,d,h,tone,label,kind:'hide'})
-  block(x,z,w,d,h,tone,label==='armário'?'wardrobe':'furniture')
+  block(x,z,w,d,h,tone,label==='armário'?'wardrobe':label.startsWith('caixa')?'crate':'furniture')
 }
 const house = (id,x,z,tone,roof) => {
   houses.push({x,z,tone,roof})
@@ -31,16 +31,16 @@ const interior = (x,z) => {
   block(x-1.95,z+1.85,.46,.46,.5,'#be7956','chair',undefined,Math.PI)
   block(x+2.2,z+1.85,1.2,2,.55,'#6d9e98','bed')
 }
-house('rosa',-10,-5,'#e8977f','#a64f3a')
+house('rosa',-10,-5,'#f4a98c','#e0743f')
 interior(-10,-5)
-house('azul',10,-7,'#74a9a3','#a94e3b')
-house('verde',-11,-16,'#9dad79','#80473f')
-house('solar',10,5,'#edba70','#ab543e')
+house('azul',10,-7,'#7fc0cf','#d9683a')
+house('verde',-11,-16,'#b4cf86','#e6844a')
+house('solar',10,5,'#f6c26b','#d96a3d')
 for (const [x,z] of [[-6,6],[5,-12],[-15,6],[14,-13],[-7,-11],[6,11],[15,10],[-14,-11],[-6,-20],[5,-21],[-6,0]]) {
   trees.push({x,z})
   block(x,z,.56,.56,2.9,'#80513a','trunk')
 }
-for (const [x,z,w,d] of [[-19,0,.45,46],[19,0,.45,46],[0,-23,38,.45],[0,23,38,.45],[-13,10,9,.28],[13,-1,7,.27],[-15,-1,.28,7],[14,-15,.28,8],[-13,-12,5,.25],[12,11,5,.27]]) block(x,z,w,d,1.45,'#bb9b78')
+for (const [x,z,w,d] of [[-19,0,.45,46],[19,0,.45,46],[0,-23,38,.45],[0,23,38,.45],[-13,10,9,.28],[13,-1,7,.27],[-15,-1,.28,7],[14,-15,.28,8],[-13,-12,5,.25],[12,11,5,.27]]) block(x,z,w,d,1.45,'#c9c5bd')
 hide('caixa',-4,6.6,1.25,1.15,1.1,'#a77142','caixa de madeira')
 hide('caixa2',5,-4.8,1.35,1.15,1.12,'#ad7948','caixa de madeira')
 hide('galpao',13,-18,3,2.4,2.6,'#8a7353','galpão')
@@ -49,6 +49,7 @@ block(-11.4,4.5,.25,3.8,2.6,'#a48767')
 block(-8.6,4.5,.25,3.8,2.6,'#a48767')
 block(-10,4.5,3.1,4.1,.2,'#785749','awning',2.65)
 block(-7.6,5.6,.9,.42,.7,'#504637','bicycle')
+block(16.8,-9.5,1.1,1.1,3.7,'#3f7fbf','tank')
 block(7.6,8.9,.9,.42,.7,'#504637','bicycle')
 
 export const pique = {x:spawns[0][0],z:spawns[0][1],radius:1.2}

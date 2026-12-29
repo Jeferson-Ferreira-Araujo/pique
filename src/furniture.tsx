@@ -16,7 +16,7 @@ const steps=(()=>{
 const INK='#3b2a22'
 const OUTLINE=.022
 
-function Part({at,size,color,round=.05,rot=[0,0,0],ink=true}:{at:Vec;size:Vec;color:string;round?:number;rot?:Vec;ink?:boolean}){
+export function Part({at,size,color,round=.05,rot=[0,0,0],ink=true}:{at:Vec;size:Vec;color:string;round?:number;rot?:Vec;ink?:boolean}){
   const geometry=useMemo(()=>new RoundedBoxGeometry(size[0],size[1],size[2],3,Math.min(round,Math.min(...size)/2-.001)),[size[0],size[1],size[2],round])
   const grow=size.map(s=>(s+OUTLINE*2)/s) as Vec
   return <group position={at} rotation={rot}>
@@ -24,20 +24,20 @@ function Part({at,size,color,round=.05,rot=[0,0,0],ink=true}:{at:Vec;size:Vec;co
     {ink&&<mesh geometry={geometry} scale={grow}><meshBasicMaterial color={INK} side={THREE.BackSide}/></mesh>}
   </group>
 }
-function Blob({at,size,color}:{at:Vec;size:Vec;color:string}){
+export function Blob({at,size,color}:{at:Vec;size:Vec;color:string}){
   return <group position={at} scale={size}>
     <mesh castShadow receiveShadow><sphereGeometry args={[1,16,12]}/><meshToonMaterial color={color} gradientMap={steps}/></mesh>
     <mesh scale={size.map(v=>(v+OUTLINE)/v) as Vec}><sphereGeometry args={[1,16,12]}/><meshBasicMaterial color={INK} side={THREE.BackSide}/></mesh>
   </group>
 }
-function Post({at,r,h,color}:{at:Vec;r:number;h:number;color:string}){
+export function Post({at,r,h,color}:{at:Vec;r:number;h:number;color:string}){
   return <group position={at}>
     <mesh castShadow receiveShadow><cylinderGeometry args={[r*.78,r,h,10]}/><meshToonMaterial color={color} gradientMap={steps}/></mesh>
     <mesh scale={[1+OUTLINE/r,1+OUTLINE/h,1+OUTLINE/r]}><cylinderGeometry args={[r*.78,r,h,10]}/><meshBasicMaterial color={INK} side={THREE.BackSide}/></mesh>
   </group>
 }
 
-const c={wood:'#e0954f',woodDark:'#b86a35',woodLight:'#f2b673',gold:'#ffd35c',teal:'#3fb8a8',tealDark:'#2c8f84',red:'#ee5b47',cream:'#fff0cf',pink:'#ff8fa3',yellow:'#ffc93c'}
+export const c={wood:'#e0954f',woodDark:'#b86a35',woodLight:'#f2b673',gold:'#ffd35c',teal:'#3fb8a8',tealDark:'#2c8f84',red:'#ee5b47',cream:'#fff0cf',pink:'#ff8fa3',yellow:'#ffc93c'}
 
 // Guarda-roupa de duas portas, barriguinha e pés redondos. A frente aponta para +z.
 export function WardrobeModel({w,d,h}:{w:number;d:number;h:number}){

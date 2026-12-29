@@ -1,6 +1,7 @@
 import {useLayoutEffect,useMemo,useRef} from 'react'
 import * as THREE from 'three'
 import {spots} from '../shared/map.mjs'
+import {INK,steps} from './toon'
 
 type Point=[number,number,number]
 export const backyardView:Point=[12.2,0,-15.65]
@@ -29,18 +30,18 @@ function useSurface(paint:(ctx:CanvasRenderingContext2D)=>void){
 
 function paintSoil(ctx:CanvasRenderingContext2D){
   const random=seeded(27)
-  ctx.fillStyle='#ad694a'
+  ctx.fillStyle='#e29a6c'
   ctx.fillRect(0,0,256,256)
   for(let i=0;i<460;i++){
     const x=random()*256,y=random()*256,r=5+random()*27
     const grain=ctx.createRadialGradient(x,y,0,x,y,r)
-    grain.addColorStop(0,i%2?'#e6a66c69':'#773c2e5a')
+    grain.addColorStop(0,i%2?'#f2b88e55':'#c87a5236')
     grain.addColorStop(1,'#a3654200')
     ctx.fillStyle=grain
     ctx.fillRect(x-r,y-r,r*2,r*2)
   }
   for(let i=0;i<3900;i++){
-    ctx.fillStyle=i%2?'#ffcf8f48':'#552c2644'
+    ctx.fillStyle=i%2?'#ffd9b030':'#a5603a26'
     ctx.fillRect(random()*256,random()*256,.5+random()*1.4,.5+random())
   }
   // Soft canopy shading stays visible when real-time shadows are disabled.
@@ -51,8 +52,8 @@ function paintSoil(ctx:CanvasRenderingContext2D){
     const y=182+Math.sin(angle)*distance*.68
     const radius=5+random()*10
     const shade=ctx.createRadialGradient(x,y,0,x,y,radius)
-    shade.addColorStop(0,'#472d2848')
-    shade.addColorStop(1,'#472d2800')
+    shade.addColorStop(0,'#7a3f2a30')
+    shade.addColorStop(1,'#7a3f2a00')
     ctx.fillStyle=shade
     ctx.fillRect(x-radius,y-radius,radius*2,radius*2)
   }
@@ -89,41 +90,54 @@ function paintWood(ctx:CanvasRenderingContext2D){
 }
 
 type Instance={position:Point;scale:Point;color:string;rotation?:Point}
-function Pieces({items,shape,texture,shadow=true}:{items:Instance[];shape:'box'|'leaf';texture?:THREE.Texture;shadow?:boolean}){
-  const mesh=useRef<THREE.InstancedMesh>(null)
+function Pieces({items,shape,shadow=true,ink=true}:{items:Instance[];shape:'box'|'leaf';texture?:THREE.Texture;shadow?:boolean;ink?:boolean}){
+  const mesh=useRef<THREE.InstancedMesh>(null),outline=useRef<THREE.InstancedMesh>(null)
   useLayoutEffect(()=>{
     if(!mesh.current)return
     const object=new THREE.Object3D()
+    const edge=shape==='leaf'?.045:.03
     items.forEach(({position,scale,rotation,color},index)=>{
       object.position.set(...position)
-      object.scale.set(...scale)
       object.rotation.set(...(rotation??[0,0,0]))
+      object.scale.set(...scale)
       object.updateMatrix()
       mesh.current!.setMatrixAt(index,object.matrix)
       mesh.current!.setColorAt(index,new THREE.Color(color))
+      if(outline.current){
+        object.scale.set(...scale.map(v=>v+(shape==='leaf'?edge*1.6:edge)) as Point)
+        object.updateMatrix()
+        outline.current.setMatrixAt(index,object.matrix)
+      }
     })
-    mesh.current.instanceMatrix.needsUpdate=true
-    if(mesh.current.instanceColor)mesh.current.instanceColor.needsUpdate=true
-    mesh.current.computeBoundingSphere()
-  },[items])
-  return <instancedMesh ref={mesh} args={[undefined,undefined,items.length]} castShadow={shadow} receiveShadow>
-    {shape==='box'?<boxGeometry/>:<icosahedronGeometry args={[1,1]}/>}
-    <meshStandardMaterial map={texture} roughness={.94} flatShading={shape==='leaf'}/>
-  </instancedMesh>
+    for(const m of [mesh.current,outline.current]){
+      if(!m)continue
+      m.instanceMatrix.needsUpdate=true
+      if(m.instanceColor)m.instanceColor.needsUpdate=true
+      m.computeBoundingSphere()
+    }
+  },[items,shape])
+  const geometry=shape==='box'?<boxGeometry/>:<icosahedronGeometry args={[1,2]}/>
+  return <>
+    <instancedMesh ref={mesh} args={[undefined,undefined,items.length]} castShadow={shadow} receiveShadow>
+      {geometry}<meshToonMaterial gradientMap={steps}/>
+    </instancedMesh>
+    {ink&&<instancedMesh ref={outline} args={[undefined,undefined,items.length]}>
+      {geometry}<meshBasicMaterial color={INK} side={THREE.BackSide}/>
+    </instancedMesh>}
+  </>
 }
 
 function Shed(){
-  const wood=useSurface(paintWood)
-  const planks=useMemo(()=>{
+    const planks=useMemo(()=>{
     const pieces:Instance[]=[]
-    const shades=['#f5cc9b','#e6ae7f','#ffdfb5','#d0ac8b']
+    const shades=['#f0b070','#e69a58','#f7c386','#dc9050']
     for(const sign of [-1,1]){
       const doorWidth=1.12
       for(let i=0;i<15;i++){
         const x=(i+.5)*shed.w/15-shed.w/2
         const door=sign===1&&Math.abs(x)<doorWidth/2
         pieces.push({position:[x,door?1.02:shed.h/2,sign*(shed.d/2+(door ? .025 : 0))],
-          scale:[shed.w/15-.008,door?2.04:shed.h,.09],color:door?'#e0a06f':shades[i%4]})
+          scale:[shed.w/15-.008,door?2.04:shed.h,.09],color:door?'#d98a4e':shades[i%4]})
       }
       for(let i=0;i<15;i++){
         const x=(i+.5)*shed.w/15-shed.w/2
@@ -136,23 +150,23 @@ function Shed(){
         scale:[shed.d/12-.006,shed.h,.09],rotation:[0,Math.PI/2,0],color:shades[(i+1)%4]})
     }
     for(const x of [-shed.w/2+.04,shed.w/2-.04,-.62,.62]){
-      pieces.push({position:[x,1.25,shed.d/2+.085],scale:[.12,2.5,.12],color:'#a87955'})
+      pieces.push({position:[x,1.25,shed.d/2+.085],scale:[.12,2.5,.12],color:'#b8703c'})
     }
-    for(const y of [.3,1.82])pieces.push({position:[0,y,shed.d/2+.085],scale:[1.12,.14,.11],color:'#b47c52'})
-    pieces.push({position:[0,1.06,shed.d/2+.095],scale:[.16,1.63,.09],rotation:[0,0,-.58],color:'#c08154'})
+    for(const y of [.3,1.82])pieces.push({position:[0,y,shed.d/2+.085],scale:[1.12,.14,.11],color:'#c07a44'})
+    pieces.push({position:[0,1.06,shed.d/2+.095],scale:[.16,1.63,.09],rotation:[0,0,-.58],color:'#c98350'})
     for(const x of [-.42,.42])pieces.push({position:[x,1.08,shed.d/2+.17],scale:[.09,.17,.055],color:'#644b3c'})
     return pieces
   },[])
   const tiles=useMemo(()=>[-1,1].flatMap(sign=>Array.from({length:17},(_,i):Instance=>({
     position:[sign*.91,shed.h+.39,(i-8)*.176],
     scale:[1.98,.11,.183],rotation:[0,0,-sign*.34],
-    color:['#a14f36','#bd6341','#b35c40','#95503d'][i%4]
+    color:['#e0743f','#ea8450','#d96a3d','#e6784a'][i%4]
   }))),[])
   return <group position={[shed.x,0,shed.z]}>
-    <Pieces items={planks} shape="box" texture={wood}/>
+    <Pieces items={planks} shape="box"/>
     <Pieces items={tiles} shape="box"/>
     <mesh position={[0,shed.h+.73,0]} rotation={[Math.PI/2,0,0]} castShadow>
-      <cylinderGeometry args={[.105,.105,3.12,10]}/><meshStandardMaterial color="#9e4c36"/>
+      <cylinderGeometry args={[.105,.105,3.12,10]}/><meshToonMaterial color="#c4552f" gradientMap={steps}/>
     </mesh>
   </group>
 }
@@ -162,7 +176,7 @@ function Limb({from,to,base,tip,texture}:{from:Point;to:Point;base:number;tip:nu
   const direction=end.clone().sub(start)
   return <mesh position={start.addScaledVector(direction,.5)} quaternion={new THREE.Quaternion().setFromUnitVectors(
     new THREE.Vector3(0,1,0),direction.clone().normalize())} castShadow receiveShadow>
-    <cylinderGeometry args={[tip,base,direction.length(),9]}/><meshStandardMaterial map={texture} color="#d5bda5" roughness={1}/>
+    <cylinderGeometry args={[tip,base,direction.length(),9]}/><meshToonMaterial color="#a65f35" gradientMap={steps}/>
   </mesh>
 }
 
@@ -170,7 +184,7 @@ function Canopy(){
   const bark=useSurface(paintWood)
   const foliage=useMemo(()=>{
     const random=seeded(51)
-    const colors=['#49652e','#648039','#779642','#9ba94c','#566b34']
+    const colors=['#58ab3a','#6fbf45','#4f9d35','#86cc4f','#63b63e']
     return crowns.flatMap(([x,y,z],cluster)=>Array.from({length:13},(_,i):Instance=>{
       const radius=.43+random()*.4
       return {position:[x+(random()-.5)*1.8,y+(random()-.5)*.96,z+(random()-.5)*1.8],
@@ -195,17 +209,17 @@ function Garden(){
       const leaf=bloom ? .079 : .15+random()*.115
       return {position:[x+Math.cos(angle)*r,.1+random()*.24+(bloom ? .14 : 0),z+Math.sin(angle)*r],
         scale:[leaf,leaf*(bloom?1:1.58),leaf*.8],rotation:[0,angle,.58],
-        color:bloom?['#ce6580','#f2bd66','#e38189'][patch%3]:['#53783e','#71904c','#91a24e'][i%3]}
+        color:bloom?['#ce6580','#f2bd66','#e38189'][patch%3]:['#58ab3a','#6fbf45','#86cc4f'][i%3]}
     }))
   },[])
-  return <Pieces items={foliage} shape="leaf" shadow={false}/>
+  return <Pieces items={foliage} shape="leaf" shadow={false} ink={false}/>
 }
 
 export function Backyard(){
   const soil=useSurface(paintSoil)
   return <>
     <mesh position={soilCenter} rotation={[-Math.PI/2,0,0]} receiveShadow>
-      <planeGeometry args={[15.5,14]}/><meshStandardMaterial map={soil} transparent depthWrite={false} roughness={1}/>
+      <planeGeometry args={[15.5,14]}/><meshToonMaterial map={soil} color="#ffffff" transparent depthWrite={false} gradientMap={steps}/>
     </mesh>
     <Shed/>
     <Canopy/>

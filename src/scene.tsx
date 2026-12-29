@@ -6,8 +6,10 @@ import type { Socket } from 'socket.io-client'
 import { blocks, houses, rugs, spots, trees, isCrouched, eyeHeight, pique, neutralZone } from '../shared/map.mjs'
 import type { Player, Outfit, Position, Room, Settings } from '../shared/protocol'
 import { sound } from './sound'
+import { INK, INK_T, steps } from './toon'
 import {Backyard,backyardTree,shed} from './Backyard'
 import {VirtualJoystick} from './VirtualJoystick'
+import { CrateModel, TankModel, Hopscotch, TopAndMarbles, Clouds } from './props'
 import * as Cartoon from './furniture'
 import * as Real from './furniture-real'
 import { planks } from './textures'
@@ -24,11 +26,22 @@ const skyTexture=(()=>{
   g.fillStyle=gradient;g.fillRect(0,0,2,256)
   const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;return t
 })()
-// Céu e névoa: o padrão do jogo, ou a versão de fim de tarde.
-export function SkyFog({color,fog,near,far}:{color:string;fog:string;near:number;far:number}){
-  return golden
-    ?<><primitive attach="background" object={skyTexture!}/><fog attach="fog" args={['#f3cf9c',Math.max(near-8,24),far+8]}/></>
-    :<><color attach="background" args={[color]}/><fog attach="fog" args={[fog,near,far]}/></>
+// Céu e névoa: dia limpo e azul por padrão, ou a versão de fim de tarde.
+const gradientSky=(stops:[number,string][])=>{
+  const canvas=document.createElement('canvas');canvas.width=2;canvas.height=256
+  const g=canvas.getContext('2d')!,gradient=g.createLinearGradient(0,0,0,256)
+  for(const [at,col] of stops)gradient.addColorStop(at,col)
+  g.fillStyle=gradient;g.fillRect(0,0,2,256)
+  const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;return t
+}
+const daySky=gradientSky([[0,'#3f9cf0'],[.5,'#86cdfb'],[.85,'#d3efff'],[1,'#eaf8ff']])
+export function SkyFog({near,far}:{color?:string;fog?:string;near:number;far:number}){
+  return <>
+    {golden
+      ?<><primitive attach="background" object={skyTexture!}/><fog attach="fog" args={['#f3cf9c',Math.max(near-8,24),far+8]}/></>
+      :<><primitive attach="background" object={daySky}/><fog attach="fog" args={['#cfeaff',near+6,far+22]}/></>}
+    <Clouds/>
+  </>
 }
 export const GoldenEffects=({bloom=true}:{bloom?:boolean})=>golden?<Suspense fallback={null}><Effects bloom={bloom}/></Suspense>:null
 const Style=realistic?Real:Cartoon
@@ -38,11 +51,20 @@ const MixamoAvatar=lazy(()=>import('./MixamoAvatar').then(m=>({default:m.MixamoA
 type Vec=[number,number,number]
 type Snap={positions:Position[];doors:string[]}
 const defaults={color:'#d99b42',hair:0,style:0}
+const grow=(size:Vec)=>size.map(v=>(v+INK_T*2)/v) as Vec
 function Box({at,size,color,shadow=true}:{at:Vec;size:Vec;color:string;shadow?:boolean}){
-  return <mesh position={at} castShadow={shadow} receiveShadow><boxGeometry args={size}/><meshStandardMaterial color={color}/></mesh>
+  const ink=shadow&&Math.min(...size)>=.08
+  return <group position={at}>
+    <mesh castShadow={shadow} receiveShadow><boxGeometry args={size}/><meshToonMaterial color={color} gradientMap={steps}/></mesh>
+    {ink&&<mesh scale={grow(size)}><boxGeometry args={size}/><meshBasicMaterial color={INK} side={THREE.BackSide}/></mesh>}
+  </group>
 }
 function Ball({at,size,color,detail=1}:{at:Vec;size:Vec;color:string;detail?:number}){
-  return <mesh position={at} scale={size} castShadow receiveShadow><icosahedronGeometry args={[1,detail]}/><meshStandardMaterial color={color} flatShading/></mesh>
+  const ink=Math.min(...size)>=.12
+  return <group position={at} scale={size}>
+    <mesh castShadow receiveShadow><icosahedronGeometry args={[1,detail+1]}/><meshToonMaterial color={color} gradientMap={steps}/></mesh>
+    {ink&&<mesh scale={size.map(v=>1+INK_T/v) as Vec}><icosahedronGeometry args={[1,detail+1]}/><meshBasicMaterial color={INK} side={THREE.BackSide}/></mesh>}
+  </group>
 }
 function Roof({at,color,width=6.5,depth=6.65}:{at:Vec;color:string;width?:number;depth?:number}){
   const geo=useMemo(()=>{
@@ -52,7 +74,7 @@ function Roof({at,color,width=6.5,depth=6.65}:{at:Vec;color:string;width?:number
   },[width,depth])
   const tiles=useMemo(()=>Array.from({length:Math.floor(depth/.27)},(_,i)=>(i+1)*.27),[depth])
   return <group position={at}>
-    <mesh geometry={geo} position={[0,0,-depth/2]} castShadow receiveShadow><meshStandardMaterial color={color}/></mesh>
+    <mesh geometry={geo} position={[0,0,-depth/2]} castShadow receiveShadow><meshToonMaterial color={color} gradientMap={steps}/></mesh>
     {[-1,1].map(side=><group key={side} position={[side*width/4,.85,0]} rotation={[0,0,-side*Math.atan(3.3/width)]}>
       {tiles.map((z,i)=><Box key={z} at={[0,.035,z-depth/2]} size={[width*.56,.055,.07]} color={i%3===0?'#b76649':color} shadow={false}/>)}
     </group>)}
@@ -69,11 +91,11 @@ function Window({x,z}:{x:number;z:number}){
 }
 function Tree({x,z,i}:{x:number;z:number;i:number}){
   return <group position={[x,0,z]}>
-    <mesh position={[0,1.25,0]} castShadow><cylinderGeometry args={[.13,.28,2.5,8]}/><meshStandardMaterial color="#80523b"/></mesh>
-    <Ball at={[0,3.1,0]} size={[1.38,1.38,1.27]} color={i%2?'#829543':'#6c8a42'} />
-    <Ball at={[-.84,2.83,.12]} size={[1.04,.84,.9]} color="#819945"/>
-    <Ball at={[.69,3.35,.18]} size={[.96,1,.98]} color="#90a44f"/>
-    <Ball at={[.05,3.92,-.32]} size={[.84,.76,.87]} color="#a5ae58"/>
+    <mesh position={[0,1.25,0]} castShadow><cylinderGeometry args={[.13,.28,2.5,8]}/><meshToonMaterial color="#a65f35" gradientMap={steps}/></mesh>
+    <Ball at={[0,3.1,0]} size={[1.38,1.38,1.27]} color={i%2?'#6fbf45':'#58ab3a'} />
+    <Ball at={[-.84,2.83,.12]} size={[1.04,.84,.9]} color="#63b63e"/>
+    <Ball at={[.69,3.35,.18]} size={[.96,1,.98]} color="#86cc4f"/>
+    <Ball at={[.05,3.92,-.32]} size={[.84,.76,.87]} color="#9bd757"/>
   </group>
 }
 function Ground(){
@@ -88,7 +110,7 @@ function Ground(){
       m.position.set(x,.013,z);m.rotation.y=random()*7
       m.scale.setScalar(.32+random()*.9);m.updateMatrix()
       dotted.current?.setMatrixAt(i,m.matrix)
-      dotted.current?.setColorAt(i,new THREE.Color(Math.abs(x)<3.6?(i%2?'#b99162':'#c8a375'):(i%2?'#9a9d5b':'#b5a66d')))
+      dotted.current?.setColorAt(i,new THREE.Color(Math.abs(x)<3.6?(i%2?'#d9885b':'#eaa97a'):(i%2?'#6fb34a':'#9ad45f')))
     }
     for(let i=0;i<90;i++){
       m.position.set((i%2?1:-1)*4.55,.078,Math.floor(i/2)-22)
@@ -98,18 +120,18 @@ function Ground(){
     if(shadow.current){shadow.current.instanceMatrix.needsUpdate=true;shadow.current.computeBoundingSphere()}
   },[])
   return <>
-    <Box at={[0,-.26,0]} size={[110,.45,110]} color="#b0aa71" shadow={false}/>
-    <Box at={[0,-.055,0]} size={[8,.1,48]} color="#c49b6e" shadow={false}/>
-    <instancedMesh ref={dotted} args={[undefined,undefined,740]} receiveShadow><boxGeometry args={[.16,.013,.07]}/><meshStandardMaterial/></instancedMesh>
-    <instancedMesh ref={shadow} args={[undefined,undefined,90]} receiveShadow><boxGeometry args={[1.14,.16,.973]}/><meshStandardMaterial color="#cfc1a5"/></instancedMesh>
+    <Box at={[0,-.26,0]} size={[110,.45,110]} color="#86c75a" shadow={false}/>
+    <Box at={[0,-.055,0]} size={[8,.1,48]} color="#e0905f" shadow={false}/>
+    <instancedMesh ref={dotted} args={[undefined,undefined,740]} receiveShadow><boxGeometry args={[.16,.013,.07]}/><meshToonMaterial gradientMap={steps}/></instancedMesh>
+    <instancedMesh ref={shadow} args={[undefined,undefined,90]} receiveShadow><boxGeometry args={[1.14,.16,.973]}/><meshToonMaterial color="#e6d4b8" gradientMap={steps}/></instancedMesh>
     {[-5.2,5.2].map(x=><Box key={x} at={[x,.06,0]} size={[.13,.13,45]} color="#aa9c83" shadow={false}/>)}
   </>
 }
 function Bicycle({at}:{at:Vec}){
   return <group position={at} rotation={[0,.36,0]}>
-    {[-.45,.45].map(x=><mesh key={x} position={[x,.28,0]} castShadow><torusGeometry args={[.25,.035,6,16]}/><meshStandardMaterial color="#504637"/></mesh>)}
-    <Box at={[0,.43,0]} size={[.82,.07,.07]} color="#4d8c83"/>
-    <Box at={[.29,.55,0]} size={[.06,.47,.07]} color="#4d8c83"/>
+    {[-.45,.45].map(x=><mesh key={x} position={[x,.28,0]} castShadow><torusGeometry args={[.25,.035,6,16]}/><meshToonMaterial color="#504637" gradientMap={steps}/></mesh>)}
+    <Box at={[0,.43,0]} size={[.82,.07,.07]} color="#e0463a"/>
+    <Box at={[.29,.55,0]} size={[.06,.47,.07]} color="#e0463a"/>
     <Box at={[.29,.76,0]} size={[.06,.07,.29]} color="#504637"/>
     <Box at={[-.23,.62,0]} size={[.23,.065,.12]} color="#504637"/>
   </group>
@@ -149,10 +171,10 @@ function NeutralZone(){
     </group>)}
   </group>
 }
-const furnitureModels:Record<string,(p:{w:number;d:number;h:number})=>React.JSX.Element>={sofa:SofaModel,wardrobe:WardrobeModel,table:TableModel,chair:ChairModel,bed:BedModel}
+const furnitureModels:Record<string,(p:{w:number;d:number;h:number})=>React.JSX.Element>={sofa:SofaModel,crate:CrateModel,tank:TankModel,wardrobe:WardrobeModel,table:TableModel,chair:ChairModel,bed:BedModel}
 export const World=memo(function World({open=[]}:{open?:string[]}){
   return <>
-    <Ground/><NeutralZone/><Backyard/>
+    <Ground/><NeutralZone/><Backyard/><Hopscotch at={[-.6,.06,-9]}/><TopAndMarbles at={[14.2,1.53,-1]}/>
     {rugs.map((r,i)=><group key={i} position={[r.x,0,r.z]}><RugModel w={r.w} d={r.d} color={r.tone}/></group>)}
     {blocks.filter(b=>furnitureModels[b.kind]).map((b,i)=>{
       const Model=furnitureModels[b.kind]
@@ -189,7 +211,7 @@ export const World=memo(function World({open=[]}:{open?:string[]}){
     {[[-12,6],[12,9],[-12,-9],[12,-11]].map(([x,z],i)=><group key={x+':'+z}>
       {[-1.7,1.7].map(d=><Box key={d} at={[x+d,1,z]} size={[.09,2,.09]} color="#846b53"/>)}
       <Box at={[x,1.88,z]} size={[3.45,.026,.026]} color="#f4dfb7" shadow={false}/>
-      {[-.98,-.3,.48,1.1].map((d,j)=><mesh key={d} position={[x+d,1.6,z]} rotation={[.14*(j%2),0,.1*(-1)**j]} castShadow><boxGeometry args={[.4+j*.043,.53,.035]}/><meshStandardMaterial color={['#efcf7a','#df8b7d','#6d9e98','#efe2c7'][(i+j)%4]}/></mesh>)}
+      {[-.98,-.3,.48,1.1].map((d,j)=><mesh key={d} position={[x+d,1.6,z]} rotation={[.14*(j%2),0,.1*(-1)**j]} castShadow><boxGeometry args={[.4+j*.043,.53,.035]}/><meshToonMaterial color={['#efcf7a','#df8b7d','#6d9e98','#efe2c7'][(i+j)%4]} gradientMap={steps}/></mesh>)}
     </group>)}
     <Bicycle at={[-7.6,0,5.6]}/><Bicycle at={[7.6,0,8.9]}/>
     {[[0,0],[-5,2],[5,-5],[-13,1],[14,3],[-12,14],[13,13]].map(([x,z],i)=><group key={i} position={[x,0,z]}>
@@ -259,15 +281,15 @@ export function Lighting({high}:{high:boolean}){
     <directionalLight position={[14,8,-9]} intensity={.9} color="#a9cdff"/>
   </>
   return <>
-    <hemisphereLight args={['#fff0d6','#a9926f',2.1]}/>
-    <directionalLight position={[-13,19,9]} intensity={2.45} color="#ffe6b4" castShadow={high} shadow-mapSize={[1024,1024]} shadow-camera-left={-24} shadow-camera-right={24} shadow-camera-top={24} shadow-camera-bottom={-24} shadow-normalBias={.035} shadow-bias={-.00025}/>
+    <hemisphereLight args={['#ffffff','#d6c6a0',2.5]}/>
+    <directionalLight position={[-13,19,9]} intensity={2.1} color="#fff1d0" castShadow={high} shadow-mapSize={[1024,1024]} shadow-camera-left={-24} shadow-camera-right={24} shadow-camera-top={24} shadow-camera-bottom={-24} shadow-normalBias={.035} shadow-bias={-.00025}/>
     <directionalLight position={[14,7,-8]} intensity={.35} color="#b4d9df"/>
   </>
 }
 export function Vista(){
   const view=useRef<THREE.Group>(null)
   return <Canvas aria-label="Vista 3D do bairro" shadows dpr={[1,1.5]} camera={{position:[11,8,19],fov:42}} gl={{antialias:true}} frameloop="demand">
-    <SkyFog color="#bdd7d2" fog="#d4dfc7" near={34} far={73}/>
+    <SkyFog near={34} far={73}/>
     <VistaCamera/>
     <Lighting high/><GoldenEffects/>
     <group ref={view}><World/>
@@ -283,7 +305,7 @@ function Pennants(){
     {[-5.2,5.2].map(x=><Box key={x} at={[x,-2.35,0]} size={[.1,4.7,.1]} color="#77523e"/>)}
     <Box at={[0,0,0]} size={[10.45,.018,.018]} color="#e8d2aa" shadow={false}/>
     {Array.from({length:13},(_,i)=><mesh key={i} position={[(i-6)*.72,-.15,0]} rotation={[0,.1,Math.PI+.12*(-1)**i]}>
-      <coneGeometry args={[.26,.4,3]}/><meshStandardMaterial color={['#e1a747','#bc5a48','#e8d1a0','#649585'][i%4]} side={THREE.DoubleSide}/>
+      <coneGeometry args={[.26,.4,3]}/><meshToonMaterial color={['#e1a747','#bc5a48','#e8d1a0','#649585'][i%4]} gradientMap={steps} side={THREE.DoubleSide}/>
     </mesh>)}
   </group>
 }
@@ -454,7 +476,7 @@ export function PlayScene({snapshot,room,id,socket,settings,paused,toggle,intera
     }
   }} onLostPointerCapture={()=>{drag.current=null}}>
     <Canvas shadows={settings.quality==='high'} dpr={settings.quality==='high'?[1,1.5]:1} camera={{fov:56,near:.08,far:96}} gl={{antialias:settings.quality==='high'}}>
-      <SkyFog color="#bfd9d5" fog="#cbdccd" near={37} far={75}/>
+      <SkyFog near={37} far={75}/>
       {!blocked&&<><Lighting high={settings.quality==='high'}/><GoldenEffects bloom={settings.quality==='high'}/><World open={snapshot.doors}/>{room.piqueOpen&&!celebrating&&<PiqueBeacon/>}
       {(celebrating?winners:snapshot.positions.filter(p=>spectating||p.id!==followed?.id)).map(p=><Puppet key={p.id+(celebrating?'-results':'')} p={p} outfit={room.players.find(m=>m.id===p.id)?.outfit}/>)}
       </>}
